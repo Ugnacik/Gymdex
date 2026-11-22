@@ -2663,6 +2663,36 @@ test('a routine that cannot start says why and stays on the start screen', async
   assert.match(app.nodes['#app'].innerHTML, /No active workout/);
 });
 
+test('a routine whose start answer was lost opens on the next tap, and a failed load never shows an empty stand-in', async () => {
+  const routines = [{ id: 4, gym_id: 1, name: 'Push', exercise_count: 1 }];
+  const app = await harness(storage(), { ...startData([home]), routines });
+  const active = { ...startData([home]), routines, active_workout: { id: 30, gym_id: 1, gym_name: 'Home', started_at: '2026-09-22 10:00:00' } };
+  // The server started it, but the phone saw only a timeout; the next tap is refused as already active.
+  app.env.fetch = async (url) => {
+    if (url === '/api/routines/4/start') throw new TypeError('Failed to fetch');
+    throw new Error('Unexpected request');
+  };
+  await clickApp(app, '[data-start-routine]', { startRoutine: '4', routineName: 'Push' });
+  assert.match(app.nodes['#app'].innerHTML, /No active workout/);
+  app.env.fetch = async (url) => {
+    if (url === '/api/routines/4/start') return response({ error: 'A workout is already active.' }, 409);
+    if (url === '/api/bootstrap') return response(active);
+    throw new Error('Unexpected request');
+  };
+  await clickApp(app, '[data-start-routine]', { startRoutine: '4', routineName: 'Push' });
+  assert.match(app.nodes['#app'].innerHTML, /Workout active/);
+
+  // Started, but bootstrap fails: the start screen stays, rather than an empty workout Cancel would discard.
+  const slow = await harness(storage(), { ...startData([home]), routines });
+  slow.env.fetch = async (url) => {
+    if (url === '/api/routines/4/start') return response({ id: 30, gym_id: 1, gym_name: 'Home', started_at: '2026-09-22 10:00:00' }, 201);
+    throw new TypeError('Failed to fetch');
+  };
+  await clickApp(slow, '[data-start-routine]', { startRoutine: '4', routineName: 'Push' });
+  assert.match(slow.nodes['#app'].innerHTML, /No active workout/);
+  assert.equal(slow.nodes['#toast'].textContent, 'Workout started, but this phone could not load it. Tap Start again to open it.');
+});
+
 test('history saves a completed workout as a routine named in the in-app sheet', async () => {
   const app = await harness(storage(), { ...startData([home]), routines: [] });
   const saved = { id: 9, gym_id: 1, name: 'Monday', skipped: 1, exercises: [{ id: 1 }, { id: 2 }] };

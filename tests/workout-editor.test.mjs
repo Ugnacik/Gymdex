@@ -174,6 +174,13 @@ test('finish waits for the latest revision and freezes edits, retries and duplic
   assert.equal(editor.busy, false);
 });
 
+test('a cancel whose answer was lost ends the workout when the retry finds it already gone', async () => {
+  const { editor, env } = fixture();
+  env.request = async () => { throw Object.assign(new Error('Active workout not found.'), { status: 404 }); };
+  assert.equal(await editor.cancel(), true);
+  assert.equal(editor.data.active_workout, null);
+});
+
 test('declined or canceled-offline workouts stay editable, and finishing offline queues on the phone', async () => {
   for (const operation of ['finish', 'cancel']) {
     const { editor, env, requests } = fixture();

@@ -400,7 +400,12 @@ export class WorkoutEditor {
       await this.#settle();
       const workoutId = this.data.active_workout.id;
       if (cancel) {
-        await this.#request(`/api/workouts/${workoutId}`, { method: "DELETE" });
+        try {
+          await this.#request(`/api/workouts/${workoutId}`, { method: "DELETE" });
+        } catch (error) {
+          // Not found: a Cancel whose answer was lost already discarded it.
+          if (error.status !== 404) throw error;
+        }
         this.#outbox.dropWorkout(workoutId);
       } else {
         // Waiting drafts become queued saves in front of Finish, so they reach the server first.
