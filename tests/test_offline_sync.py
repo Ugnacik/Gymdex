@@ -93,6 +93,25 @@ class OfflineSyncTests(unittest.TestCase):
         self.assertIsNone(db.bootstrap(self.connection)['active_workout'])
         self.assertEqual(self.request('POST', '/api/workouts/999/complete')[0], 404)
 
+    def test_a_queued_finish_keeps_the_time_it_was_finished_on_the_phone(self):
+        self.connection.execute(
+            "UPDATE workouts SET started_at = '2026-11-01 17:00:00' WHERE id = ?", (self.workout['id'],))
+        self.connection.commit()
+        route = f"/api/workouts/{self.workout['id']}/complete"
+        self.assertEqual(self.request('POST', route, {'finished_at': 'soon'})[0], 400)
+        self.assertEqual(self.request('POST', route, {'finished_at': 18})[0], 400)
+        self.assertEqual(self.request('POST', route, {'finished_at': '2026-11-01T18:15:00+01:00'})[0], 200)
+        completed_at = lambda workout_id: self.connection.execute(
+            "SELECT completed_at FROM workouts WHERE id = ?", (workout_id,)).fetchone()[0]
+        self.assertEqual(completed_at(self.workout['id']), '2026-11-01 17:15:00')
+        # A finish time before the start, or in the future, is kept between the start and now.
+        early = db.start_workout(self.connection, self.gym['id'])
+        self.request('POST', f"/api/workouts/{early['id']}/complete", {'finished_at': '2000-01-01T00:00:00Z'})
+        self.assertEqual(completed_at(early['id']), early['started_at'])
+        late = db.start_workout(self.connection, self.gym['id'])
+        self.request('POST', f"/api/workouts/{late['id']}/complete", {'finished_at': '2999-01-01T00:00:00Z'})
+        self.assertLess(completed_at(late['id']), '2999')
+
     def test_change_machine_and_replace_answer_with_the_entry(self):
         _, added = self.add_curl()
         base = f"/api/workouts/{self.workout['id']}/exercises/{added['id']}"

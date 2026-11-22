@@ -1552,11 +1552,18 @@ def replace_workout_exercise(
     }
 
 
-def complete_workout(connection: sqlite3.Connection, workout_id: int) -> None:
+def complete_workout(connection: sqlite3.Connection, workout_id: int, finished_at: str | None = None) -> None:
+    """Finish a workout at finished_at (ISO 8601 with a time zone), the moment the phone finished it,
+    which may be long before a queued Finish reaches the server; without it, now. The time is kept
+    between the workout's start and now."""
+    try:
+        stamp = _utc_timestamp(finished_at) if finished_at is not None else None
+    except ValueError:
+        raise ValueError("finished_at must be a time with a time zone.") from None
     cursor = connection.execute(
-        """UPDATE workouts SET completed_at = CURRENT_TIMESTAMP
+        """UPDATE workouts SET completed_at = MIN(MAX(COALESCE(?, CURRENT_TIMESTAMP), started_at), CURRENT_TIMESTAMP)
            WHERE id = ? AND completed_at IS NULL""",
-        (workout_id,),
+        (stamp, workout_id),
     )
     if not cursor.rowcount:
         # A phone retrying a Finish whose answer it never got finds the workout already finished.

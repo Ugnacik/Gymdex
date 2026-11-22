@@ -481,7 +481,7 @@ How it works:
 
 Finishing offline validates your sets on the phone, queues the finish after
 everything else, and returns to the start screen. The workout appears in
-History once it syncs. Starting another workout waits until the queue has
+History once it syncs, ending when you tapped Finish. Starting another workout waits until the queue has
 synced, so two workouts never overlap.
 
 Limits: canceling a workout, starting one, creating a custom exercise, History
