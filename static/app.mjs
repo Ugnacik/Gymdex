@@ -450,11 +450,20 @@ async function startWorkout(event) {
   if (button) { button.disabled = true; button.textContent = "Starting…"; }
   try {
     await api("/api/workouts", { method: "POST", body: JSON.stringify({ gym_id: state.selectedGymId }) });
-    await load();
+    if (!await load()) showToast(NOT_LOADED);
   } catch (error) {
+    if (await openStartedElsewhere(error)) return;
     if (button?.isConnected !== false) { button.disabled = false; button.textContent = "Start workout"; }
     showToast(error.message);
   } finally { state.startingWorkout = false; }
+}
+
+const NOT_LOADED = "Workout started, but this phone could not load it. Tap Start again to open it.";
+
+// A start whose answer was lost still started a workout on the server, so starting again is
+// refused as already active: load that workout instead of staying on the start screen.
+async function openStartedElsewhere(error) {
+  return error.status === 409 && await load() && Boolean(state.data.active_workout);
 }
 
 // Repeat and Start routine answer with the new Active Workout and how many exercises they
@@ -463,11 +472,10 @@ async function showStartedWorkout({ skipped = 0, ...started }, notice) {
   state.summary = null;
   state.collapsedExercises.clear();
   forgetWorkoutMarks();
-  state.data.active_workout = started;
-  state.data.workout_exercises = [];
   state.selectedGymId = started.gym_id;
-  drafts.snapshot(state.data);
-  await load();
+  // The workout shows only once loaded with its exercises: an empty stand-in kept on the phone
+  // would let Cancel discard them, or Add exercise add them twice.
+  if (!await load()) { showToast(NOT_LOADED); return; }
   const skippedNote = skipped ? ` ${skipped} archived exercise${skipped === 1 ? "" : "s"} skipped.` : "";
   showToast(`${notice}${skippedNote}`);
 }
@@ -478,7 +486,11 @@ async function startRoutine(button) {
   try {
     const started = await api(`/api/routines/${Number(button.dataset.startRoutine)}/start`, { method: "POST", body: "{}" });
     await showStartedWorkout(started, `${button.dataset.routineName} started. Sets are ready to log.`);
-  } catch (error) { button.disabled = false; showToast(error.message); }
+  } catch (error) {
+    if (await openStartedElsewhere(error)) return;
+    button.disabled = false;
+    showToast(error.message);
+  }
 }
 
 function openRoutinesScreen() {
@@ -1087,7 +1099,11 @@ function openHistory(initialWorkoutId = null) {
         const repeated = await api(`/api/history/${repeat.dataset.repeatWorkout}/repeat`, { method: "POST", body: "{}" });
         dialog.close();
         await showStartedWorkout(repeated, "Workout repeated. Sets are ready to log.");
-      } catch (error) { repeat.disabled = false; showToast(error.message); }
+      } catch (error) {
+        if (await openStartedElsewhere(error)) { dialog.close(); return; }
+        repeat.disabled = false;
+        showToast(error.message);
+      }
       return;
     }
     if (target.closest("[data-save-routine]") && selectedDetail) {
