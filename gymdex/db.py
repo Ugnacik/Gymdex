@@ -1494,6 +1494,18 @@ def add_recent_profile_in_txn(
     )
 
 
+def _drop_replaced_configuration(connection: sqlite3.Connection, previous: int | None, current: int) -> None:
+    """After a Workout Exercise moves to another Exercise Configuration, delete the old one when
+    no Workout and no Routine names it (unlike Manage, which lets a Routine lose a line)."""
+    if (previous is None or previous == current
+            or connection.execute(MANAGED_KINDS["configuration"].used_sql, (previous,)).fetchone()
+            or connection.execute(
+                "SELECT 1 FROM routine_exercises WHERE profile_id = ? LIMIT 1", (previous,)
+            ).fetchone()):
+        return
+    MANAGED_KINDS["configuration"].delete(connection, previous)
+
+
 def change_workout_exercise_configuration(
     connection: sqlite3.Connection, workout_id: int, exercise_id: int, equipment: str,
     manufacturer: str = "", label: str = "",
@@ -1528,13 +1540,7 @@ def change_workout_exercise_configuration(
                WHERE id = ?""",
             (profile["id"], equipment, profile["manufacturer"], profile["label"], exercise_id),
         )
-        previous = entry["gym_profile_id"]
-        if (previous is not None and previous != profile["id"]
-                and not connection.execute(MANAGED_KINDS["configuration"].used_sql, (previous,)).fetchone()
-                and not connection.execute(
-                    "SELECT 1 FROM routine_exercises WHERE profile_id = ? LIMIT 1", (previous,)
-                ).fetchone()):
-            MANAGED_KINDS["configuration"].delete(connection, previous)
+        _drop_replaced_configuration(connection, entry["gym_profile_id"], profile["id"])
     return {"id": exercise_id, "equipment": equipment,
             "manufacturer": profile["manufacturer"], "label": profile["label"]}
 
@@ -1603,13 +1609,7 @@ def replace_workout_exercise(
                    WHERE workout_exercise_id = ?""",
                 (exercise_id,),
             )
-        previous = entry["gym_profile_id"]
-        if (previous is not None and previous != profile["id"]
-                and not connection.execute(MANAGED_KINDS["configuration"].used_sql, (previous,)).fetchone()
-                and not connection.execute(
-                    "SELECT 1 FROM routine_exercises WHERE profile_id = ? LIMIT 1", (previous,)
-                ).fetchone()):
-            MANAGED_KINDS["configuration"].delete(connection, previous)
+        _drop_replaced_configuration(connection, entry["gym_profile_id"], profile["id"])
     return {
         "id": exercise_id,
         "variation_id": variation_id,
