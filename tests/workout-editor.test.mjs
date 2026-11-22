@@ -187,7 +187,9 @@ test('declined or canceled-offline workouts stay editable, and finishing offline
       assert.equal(editor.edit(2, values), true);
     } else {
       editor.edit(2, values);
+      const tapped = Date.now();
       assert.equal(await editor.finish(), true);
+      const finished = Date.now();
       assert.equal(editor.data.active_workout, null);
       assert.deepEqual(editor.outbox.ops.map((op) => op.kind), ['saveSet', 'finish']);
       assert.deepEqual(requests, []);
@@ -196,6 +198,9 @@ test('declined or canceled-offline workouts stay editable, and finishing offline
       editor.outbox.kick();
       await drain();
       assert.deepEqual(requests.map(({ method, path }) => `${method} ${path}`), ['PUT /api/sets/2', 'POST /api/workouts/1/complete']);
+      // The Workout ends when Finish was tapped, not when the phone was back online.
+      const finishedAt = Date.parse(JSON.parse(requests[1].body).finished_at);
+      assert.ok(tapped <= finishedAt && finishedAt <= finished);
       assert.equal(editor.outbox.size, 0);
     }
     assert.equal(editor.busy, false);

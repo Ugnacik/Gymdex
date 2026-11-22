@@ -195,6 +195,7 @@ export const workoutOps = {
       data.active_workout = null;
       data.workout_exercises = [];
     },
-    request: (op) => ({ method: "POST", path: `/api/workouts/${op.workoutId}/complete`, body: {} }),
+    request: (op) => ({ method: "POST", path: `/api/workouts/${op.workoutId}/complete`,
+      body: op.finishedAt ? { finished_at: op.finishedAt } : {} }),
   },
 };

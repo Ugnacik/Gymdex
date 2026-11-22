@@ -415,7 +415,8 @@ export class WorkoutEditor {
               uses: target === "workout" ? [] : [Number(target.slice("exercise:".length))] });
           }
         }
-        this.#outbox.enqueue({ kind: "finish", workoutId });
+        // The moment of Finish travels with it, so a Workout finished offline does not end when it syncs.
+        this.#outbox.enqueue({ kind: "finish", workoutId, finishedAt: new Date().toISOString() });
       }
       // The terminal state is kept on this phone even when a refresh fails.
       this.data.active_workout = null;
