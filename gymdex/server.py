@@ -172,6 +172,8 @@ class GymdexHandler(BaseHTTPRequestHandler):
             # Progress lists archived Variations too; the picker does not.
             include_archived = query.get("include_archived", [""])[0] == "1"
             return self._with_db(lambda connection: db.catalog_for_gym(connection, gym_id, include_archived))
+        if parsed.path.startswith("/api/"):
+            return self._json_error("Route not found.", HTTPStatus.NOT_FOUND)
         self._serve_static(parsed.path)
 
     def do_POST(self) -> None:
@@ -451,6 +453,9 @@ class GymdexHandler(BaseHTTPRequestHandler):
         if STATIC.resolve() not in path.parents and path != STATIC.resolve():
             return self.send_error(HTTPStatus.NOT_FOUND)
         if not path.is_file():
+            # A missing file (a module the service worker asks for) is a 404, not the app's page.
+            if path.suffix:
+                return self.send_error(HTTPStatus.NOT_FOUND)
             path = STATIC / "index.html"
         body = path.read_bytes()
         mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"

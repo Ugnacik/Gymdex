@@ -459,6 +459,18 @@ class FeatureTests(unittest.TestCase):
         handler.do_GET()
         return headers, handler.wfile.getvalue()
 
+    def test_unknown_api_routes_and_missing_files_are_not_found(self):
+        self.assertEqual(self.request('GET', '/api/nope'), (404, {'error': 'Route not found.'}))
+        handler = object.__new__(GymdexHandler)
+        handler.server = SimpleNamespace(db_path=self.path)
+        handler.path = '/missing-module.mjs'
+        errors = []
+        handler.send_error = lambda status: errors.append(int(status))
+        handler.do_GET()
+        self.assertEqual(errors, [404])
+        headers, body = self.get_static('/')
+        self.assertIn(b'<html', body.lower())
+
     def test_app_icons_are_served_as_png_without_charset(self):
         for path in ('/icon-192.png', '/icon-512.png', '/icon-maskable-512.png',
                      '/apple-touch-icon.png'):
