@@ -27,6 +27,7 @@ function validValues(values) {
 export class WorkoutEditor {
   // Keyed by set id (a number) or noteKey(target) (a string).
   #items = new Map();
+  #retired = false;
   #busy = false;
   #request;
   #drafts;
@@ -202,7 +203,7 @@ export class WorkoutEditor {
       try {
         const saved = await this.#request(spec.path, { method: "PUT", body: JSON.stringify(spec.body(draft)) });
         spec.apply(saved);
-        this.#drafts.snapshot(this.data);
+        if (!this.#retired) this.#drafts.snapshot(this.data);
         this.#drafts.remove(workoutId, key, draft.revision);
         if (item.draft.revision === draft.revision) {
           item.draft = null;
@@ -378,6 +379,14 @@ export class WorkoutEditor {
   // Whether a set has an unsaved draft (Last workout's Sides then do not overwrite it).
   edited(id) { return Boolean(this.#items.get(id)?.draft); }
 
+  // This editor was replaced after a reload: its waiting autosaves and late answers leave the
+  // phone's copy of the workout to the new one, which picks up the same drafts.
+  retire() {
+    this.#retired = true;
+    this.#busy = true;
+    for (const item of this.#items.values()) this.#clear(item.timer);
+  }
+
   async finish(confirm = () => true) { return this.#end(false, confirm); }
   async cancel(confirm = () => true) { return this.#end(true, confirm); }
 
@@ -431,7 +440,7 @@ export class WorkoutEditor {
       this.#items.clear();
       return true;
     } finally {
-      this.#busy = false;
+      this.#busy = this.#retired;
       this.#onChange();
     }
   }

@@ -451,3 +451,22 @@ test('a rejected note waits for an edit, and removing an exercise discards its n
   assert.equal(fixture(drafts, noted()).editor.noteStatus('exercise:4').dirty, false);
   assert.equal(editor.pending, false);
 });
+
+test('a replaced editor leaves its waiting autosave and late answers to the new one', async () => {
+  const { editor, drafts, timers, requests, env } = fixture();
+  let answer;
+  env.request = () => new Promise((resolve) => { answer = resolve; });
+  editor.edit(2, values);
+  const inFlight = editor.save(2);
+  editor.edit(2, { ...values, result: '9' });
+  const waiting = [...timers.values()].at(-1);
+  const snapshots = [];
+  drafts.snapshot = (data) => snapshots.push(data);
+  editor.retire();
+  assert.equal(timers.size, 0);
+  answer({ id: 2, ...values, result: 8 });
+  await inFlight;
+  await waiting();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(snapshots, []);
+});

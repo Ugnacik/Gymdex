@@ -1786,6 +1786,7 @@ function openManage() {
 }
 
 function resetEditor() {
+  state.editor?.retire();
   state.editor = state.data.active_workout ? new WorkoutEditor({
     data: state.data, drafts, request: api, onChange: syncEditorView, outbox,
     schedule: setTimeout, clear: clearTimeout, online: () => navigator.onLine,
