@@ -1049,6 +1049,9 @@ function openHistory(initialWorkoutId = null) {
   let selectedButton;
   let selectedDetail;
   let historyChanged = Boolean(initialWorkoutId);
+  // An Add set whose answer was lost is sent again with the same request id, so the server
+  // answers with the set it already added instead of a second one.
+  const historyAddRequests = new Map();
   dialog.addEventListener("close", () => { request++; dialog.remove(); });
   find("#close-history").addEventListener("click", () => dialog.close());
   find("#history-back").addEventListener("click", async () => {
@@ -1126,7 +1129,10 @@ function openHistory(initialWorkoutId = null) {
       addSet.disabled = true;
       try {
         const entry = selectedDetail.workout_exercises.find((item) => item.id === Number(addSet.dataset.addHistorySet));
-        const added = await api(`/api/history/${selectedDetail.workout.id}/exercises/${entry.id}/sets`, { method: "POST", body: "{}" });
+        if (!historyAddRequests.has(entry.id)) historyAddRequests.set(entry.id, `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+        const added = await api(`/api/history/${selectedDetail.workout.id}/exercises/${entry.id}/sets`,
+          { method: "POST", body: JSON.stringify({ request_id: historyAddRequests.get(entry.id) }) });
+        historyAddRequests.delete(entry.id);
         entry.sets = [...entry.sets, added];
         await rerenderChangedDetail();
         const form = detail.querySelector(`[data-history-set="${added.id}"]`);
