@@ -227,6 +227,31 @@ test('an exercise added offline gets the server ids, Last workout and extra slot
   assert.equal(workoutOps.saveSet.request(later, outbox).path, '/api/sets/21', 'later changes use the server id');
 });
 
+test('sets added before an offline exercise syncs take the extra Last workout slots instead of adding more', () => {
+  const sets = [{ id: 21, position: 1, side: null, set_type: null }, { id: 22, position: 2, side: 'right', set_type: null },
+    { id: 23, position: 3, side: 'left', set_type: 'warmup' }];
+  const { outbox, data } = opsHarness();
+  const entryId = tempId(), setId = tempId();
+  const op = outbox.enqueue({ kind: 'addExercise', workoutId: 1, entryId, setIds: [setId], body: { profile_id: 7 },
+    entry: { variation_id: 30, exercise_name: 'Hammer Curl', tracking_type: 'repetitions' }, creates: [entryId, setId] });
+  workoutOps.addExercise.apply(data(), op, outbox);
+  const added = [{ weight: 16, result: 10, side: null, set_type: null }, { weight: null, result: null, side: null, set_type: null }, {}]
+    .map((values) => {
+      const id = tempId();
+      const change = outbox.enqueue({ kind: 'addSet', workoutId: 1, entryId, setId: id, values, creates: [id], uses: [entryId] });
+      workoutOps.addSet.apply(data(), change, outbox);
+      return change;
+    });
+  workoutOps.addExercise.done(op, { id: 9, entry: { id: 9, exercise_name: 'Hammer Curl', sets } }, outbox);
+  const entry = data().workout_exercises.at(-1);
+  assert.deepEqual(entry.sets.map((set) => [set.id, set.weight, set.side, set.set_type]),
+    [[21, null, null, null], [22, 16, null, null], [23, null, 'left', 'warmup'], [added[2].setId, null, null, null]]);
+  assert.deepEqual(outbox.ops.filter((queued) => queued.kind !== 'addExercise').map((queued) =>
+    [queued.kind, outbox.resolve(queued.setId), queued.body]).sort(),
+  [['addSet', added[2].setId, undefined], ['saveSet', 22, { weight: 16, result: 10, completed: false, side: null, set_type: null }]],
+  'only the typed values are saved, and the set beyond the slots is still added');
+});
+
 test('removing, moving, replacing and finishing apply idempotently, and a 404 on delete means already done', () => {
   const { outbox, data } = opsHarness();
   data().workout_exercises.push({ id: 4, position: 2, exercise_name: 'Front Plank', tracking_type: 'duration', sets: [] });
