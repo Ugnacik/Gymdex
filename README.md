@@ -634,8 +634,8 @@ with the previous value, for example "Weight 105 kg (was 100 kg)".
 - The pill appears as soon as a set is completed, offline too. The server sends
   the earlier bests (`record_bests`) with the active workout, and
   `static/records.mjs` applies the same rules as `gymdex/records.py`. The pill
-  is hidden while a set has unsaved edits and disappears when the set is
-  uncompleted or is no longer the best.
+  follows the set as typed, including edits not yet synced, and disappears
+  when the set is uncompleted or is no longer the best.
 - History detail records (`records` per exercise and `record_count` per
   workout from `/api/history/<id>`) are computed from the data on every
   request. They compare only with workouts finished earlier, so editing or
