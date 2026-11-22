@@ -410,8 +410,17 @@ function renderStart() {
     </main>`;
 
   document.querySelector("#dismiss-summary")?.addEventListener("click", () => { state.summary = null; renderStart(); });
-  document.querySelector("#summary-history")?.addEventListener("click", () => openHistory(state.summary.workout.id));
+  // Until its finish reaches the server, the workout is not in history yet.
+  const stillSyncing = () => {
+    const syncing = outbox.ops.some((op) => op.kind === "finish" && op.workoutId === state.summary.workout.id);
+    if (syncing) showToast("This workout is still syncing. Try again once it has synced.");
+    return syncing;
+  };
+  document.querySelector("#summary-history")?.addEventListener("click", () => {
+    if (!stillSyncing()) openHistory(state.summary.workout.id);
+  });
   document.querySelector("#summary-routine")?.addEventListener("click", async () => {
+    if (stillSyncing()) return;
     // The finished workout's trained Muscle Groups come from its history record; the copy kept
     // from the Active Workout has none, so without a connection the name falls back to the Gym.
     let workout = state.summary.workout;

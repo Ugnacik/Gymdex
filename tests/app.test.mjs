@@ -1915,6 +1915,8 @@ test('Finish it explains why a workout with an unsaved set cannot finish yet', a
   app.env.fetch = async (path, options) => { requests.push(`${options?.method ?? 'GET'} ${path}`); throw new Error('Offline'); };
   app.form.elements.result.value = '5';
   app.form.events.input();
+  app.nodes['#summary-history'] = node();
+  app.nodes['#summary-routine'] = node();
   await app.nodes['#stale-finish'].events.click();
   assert.deepEqual(requests, ['GET /api/bootstrap']);
   assert.match(app.nodes['#app'].innerHTML, /Workout complete/);
@@ -1922,6 +1924,13 @@ test('Finish it explains why a workout with an unsaved set cannot finish yet', a
   assert.deepEqual(JSON.parse(app.disk.getItem('gymdex:outbox:v1')).ops.map((op) => [op.kind, op.body?.result]),
     [['saveSet', 5], ['finish', undefined]]);
   assert.match(app.nodes['#sync-status'].textContent, /^Offline\. Saved on phone/);
+  // Until Finish syncs, history has no such workout to show or save as a routine.
+  for (const button of ['#summary-history', '#summary-routine']) {
+    app.nodes['#toast'].textContent = '';
+    await app.nodes[button].events.click();
+    assert.equal(app.nodes['#toast'].textContent, 'This workout is still syncing. Try again once it has synced.');
+  }
+  assert.deepEqual(requests, ['GET /api/bootstrap']);
 });
 
 test('declining the finish question leaves the workout without a warning', async () => {
