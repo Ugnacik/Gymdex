@@ -2391,7 +2391,7 @@ test('Manage uses Delete for all Exercise Configurations and preserves Restore',
   assert.equal(app.nodes['#toast'].textContent, 'Incline Bench Press (Machine · Press <1>) deleted. Recorded Sets and history stay. Restore it under Archived.');
   assert.match(questions[0], /Restore it under Archived, or choose the same exercise, equipment, manufacturer and label again/);
   await click('[data-manage-remove]', { manageRemove: 'configuration:6' });
-  assert.match(questions[1], /^Delete Incline Bench Press \(Machine · Press 2\)\? It has never been used/);
+  assert.match(questions[1], /^Delete Incline Bench Press \(Machine · Press 2\)\? It has never been used[^?]*including from any routines that list it\.$/);
   assert.deepEqual(labels, ['Delete', 'Delete']);
   assert.equal(app.nodes['#toast'].textContent, 'Incline Bench Press (Machine · Press 2) deleted.');
   html = content.innerHTML;

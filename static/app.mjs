@@ -1726,7 +1726,7 @@ function openManage() {
       ? `Delete ${name}? Recorded Sets and history stay. This saved choice is no longer offered in Recent and is skipped by Repeat and when starting a Routine. Restore it under Archived, or choose the same exercise, equipment, manufacturer and label again.`
       : item.used
       ? `Archive ${name}? It is used in recorded workouts, so it stays in history and progress but is no longer offered for new workouts. You can restore it here.`
-      : `Delete ${name}? It has never been used in a workout, so it is removed permanently.`,
+      : `Delete ${name}? It has never been used in a workout, so it is removed permanently${kind === "configuration" ? ", including from any routines that list it" : ""}.`,
     { confirmLabel: kind === "configuration" || !item.used ? "Delete" : "Archive", danger: true })) return;
     button.disabled = true;
     try {
