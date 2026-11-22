@@ -174,8 +174,8 @@ offline: the exercise appears in the workout at once and the picker closes, so
 further taps on the closed picker do nothing. The add is queued and sent in the
 background (see [Offline-first logging](#offline-first-logging)). Each add
 carries a request id, and the server answers a repeated id with the exercise the
-first request added (it remembers the last 1024 in memory), so a retried request
-never adds a second copy. **Start workout** says "Starting…" and **Create custom
+first request added (it keeps answers for 30 days, across restarts), so a
+retried request never adds a second copy. **Start workout** says "Starting…" and **Create custom
 exercise** says "Creating…" while they wait for the server; Repeat, Start
 routine, Save as routine (and Replace routine), and adding to a Routine ignore
 taps while they save.
@@ -471,8 +471,7 @@ How it works:
   refusal stops the queue and is shown as above.
 - The server stays authoritative: every change is checked there as before, and
   the phone takes the server's answer (its ids, Last workout, set slots and
-  bests for an exercise added offline). No schema change; the API gained only
-  additive fields: Add set accepts optional `weight`, `result`, `side` and
+  bests for an exercise added offline). The API gained only additive fields: Add set accepts optional `weight`, `result`, `side` and
   `set_type` (the values the phone showed) and a `request_id`, and Add exercise,
   Replace and Edit machine also answer with the exercise as `entry`.
 - The exercise list for Add exercise is kept per gym on the phone after it loads
@@ -486,9 +485,7 @@ synced, so two workouts never overlap.
 
 Limits: canceling a workout, starting one, creating a custom exercise, History
 and Progress, and editing finished workouts still need the server. An exercise
-added offline shows Last workout and bests after it syncs. The server remembers
-request ids in memory, so a retry that straddles a server restart could add one
-duplicate exercise or set (visible, and removable). The queue belongs to this
+added offline shows Last workout and bests after it syncs. The queue belongs to this
 browser and site address, does not sync while the app is closed, and is lost if
 browser site data is cleared. Use one device at a time when editing a workout.
 

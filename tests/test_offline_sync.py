@@ -70,6 +70,28 @@ class OfflineSyncTests(unittest.TestCase):
         self.assertEqual((saved['weight'], saved['result'], saved['side'], saved['set_type'], bool(saved['completed'])),
                          (12.5, 10, 'right', 'warmup', False))
 
+    def test_a_retry_after_a_server_restart_is_still_answered_once(self):
+        import importlib
+        from gymdex import server
+        _, added = self.add_curl()
+        route = f"/api/workout-exercises/{added['id']}/sets"
+        first = self.request('POST', route, {'request_id': 'before-restart'})
+        importlib.reload(server)  # A new server process remembers nothing in memory.
+        try:
+            handler = object.__new__(server.GymdexHandler)
+            handler.server = SimpleNamespace(db_path=self.path)
+            handler.path = route
+            body = json.dumps({'request_id': 'before-restart'}).encode()
+            handler.headers = {'Content-Length': str(len(body))}
+            handler.rfile = io.BytesIO(body)
+            again = []
+            handler._json = lambda data, status=200: again.append((int(status), data))
+            handler.do_POST()
+        finally:
+            importlib.reload(server)
+        self.assertEqual(again[0], first)
+        self.assertEqual(self.set_count(added['id']), 2)
+
     def test_add_set_without_values_still_copies_the_set_above(self):
         _, added = self.add_curl()
         set_id = added['entry']['sets'][0]['id']

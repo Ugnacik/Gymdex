@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from dataclasses import dataclass
@@ -371,6 +372,41 @@ def migrate(connection: sqlite3.Connection) -> None:
                 "CREATE INDEX IF NOT EXISTS workout_sets_exercise ON workout_sets(workout_exercise_id)"
             )
             connection.execute("PRAGMA user_version = 11")
+    if version < 12:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            # Answers to create requests by the phone's request id (see once() in server.py).
+            connection.execute("""CREATE TABLE IF NOT EXISTS request_results (
+                route TEXT NOT NULL,
+                request_id TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (route, request_id)
+            )""")
+            connection.execute("PRAGMA user_version = 12")
+
+
+# A phone's queue can wait offline for days; answers older than this are no longer retried.
+REQUEST_RESULT_DAYS = 30
+
+
+def request_result(connection: sqlite3.Connection, route: str, request_id: str) -> Any:
+    """The answer already given to this request id on this route, or None."""
+    row = connection.execute(
+        "SELECT answer FROM request_results WHERE route = ? AND request_id = ?", (route, request_id),
+    ).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def remember_request_result(connection: sqlite3.Connection, route: str, request_id: str, answer: Any) -> None:
+    connection.execute(
+        "INSERT INTO request_results (route, request_id, answer) VALUES (?, ?, ?)",
+        (route, request_id, json.dumps(answer)),
+    )
+    connection.execute(
+        "DELETE FROM request_results WHERE created_at < datetime('now', ?)", (f"-{REQUEST_RESULT_DAYS} days",),
+    )
+    connection.commit()
 
 
 def rows(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
