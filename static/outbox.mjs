@@ -105,6 +105,17 @@ export class Outbox {
     this.#write();
   }
 
+  // Removes and returns up to `limit` queued changes, not yet sent, that match: for a change the
+  // server's answer already covers.
+  take(matches, limit) {
+    const taken = this.#ops.filter((op) => op !== this.#inFlight && matches(op)).slice(0, limit);
+    if (!taken.length) return [];
+    this.#ops = this.#ops.filter((op) => !taken.includes(op));
+    this.#write();
+    this.onChange();
+    return taken;
+  }
+
   // Applies every queued change to fresh server data, so a reload shows what the phone logged.
   replay(data) {
     for (const op of this.#ops) this.kinds[op.kind]?.apply?.(data, op, this);

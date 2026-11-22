@@ -83,10 +83,24 @@ export const workoutOps = {
         else outbox.enqueue({ kind: "addSet", workoutId: op.workoutId, entryId: entry.id, setId,
           values: {}, creates: [setId], uses: [entry.id] }, { next: true });
       });
+      // Sets added here before this answer take the extra slots the server made from Last workout,
+      // instead of adding more; copied values go to their slot.
+      const extra = sets.slice(op.setIds.length);
+      const kept = new Set();
+      outbox.take((queued) => queued.kind === "addSet" && outbox.resolve(queued.entryId) === entry.id, extra.length)
+        .forEach((queued, index) => {
+          const slot = extra[index];
+          remap(outbox, "set", queued.setId, slot.id);
+          if (!Object.values(queued.values ?? {}).some((value) => value !== null)) return;
+          kept.add(slot.id);
+          outbox.enqueue({ kind: "saveSet", workoutId: op.workoutId, setId: slot.id, uses: [entry.id],
+            body: { weight: null, result: null, completed: false, side: null, set_type: null, ...queued.values } }, { next: true });
+        });
       if (local) {
         // Slots the server made from Last workout: blank ones keep its Sides and Set Types unless edited here.
         for (const [index, server] of sets.entries()) {
           const mine = local.sets.find((item) => item.id === server.id);
+          if (kept.has(server.id)) continue;
           if (mine && !context.edited?.(server.id)) Object.assign(mine, { side: server.side, set_type: server.set_type });
           else if (!mine && index >= op.setIds.length) local.sets.push(server);
         }
