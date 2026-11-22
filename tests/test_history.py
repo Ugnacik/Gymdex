@@ -1,3 +1,5 @@
+import json
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -188,6 +190,22 @@ class CompletedWorkoutSetsTests(unittest.TestCase):
         self.assertEqual((added['position'], added['weight'], added['result'], added['completed']),
                          (3, 60, 6, 0))
         self.assertEqual(self.sets(entry), [(1, 60, 8, 1), (2, 60, 6, 1), (3, 60, 6, 0)])
+
+    def test_a_retried_add_set_with_the_same_request_id_adds_one_set(self):
+        workout, entry = self.completed(8)
+        path = f"/api/history/{workout['id']}/exercises/{entry['id']}/sets"
+        answers = []
+        for request_id in ('tap-1', 'tap-1', 'tap-2'):
+            handler = object.__new__(GymdexHandler)
+            handler.server = SimpleNamespace(db_path=Path(self.directory.name) / 'corrections.sqlite3')
+            handler.path, handler.command = path, 'POST'
+            body = json.dumps({'request_id': request_id}).encode()
+            handler.headers = {'Content-Length': str(len(body))}
+            handler.rfile = io.BytesIO(body)
+            handler._json = lambda data, status=200: answers.append((int(status), data))
+            handler.do_POST()
+        self.assertEqual(answers[0], answers[1])
+        self.assertEqual([position for position, *_ in self.sets(entry)], [1, 2, 3])
 
     def correct(self, workout, item, **effort):
         return db.correct_completed_set(self.connection, workout['id'], item['id'],

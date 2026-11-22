@@ -256,10 +256,9 @@ class GymdexHandler(BaseHTTPRequestHandler):
             )
         if (len(parts) == 6 and parts[:2] == ["api", "history"]
                 and parts[3] == "exercises" and parts[5] == "sets"):
-            return self._with_db(
-                lambda connection: db.add_completed_set(connection, int(parts[2]), int(parts[4])),
-                status=HTTPStatus.CREATED,
-            )
+            operation = once(parsed.path, payload,
+                             lambda connection: db.add_completed_set(connection, int(parts[2]), int(parts[4])))
+            return self._with_db(operation, status=HTTPStatus.CREATED)
         if len(parts) == 4 and parts[:2] == ["api", "workout-exercises"] and parts[3] == "sets":
             operation = once(parsed.path, payload,
                              lambda connection: db.add_set(connection, int(parts[2]), payload))
