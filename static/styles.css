@@ -484,7 +484,8 @@ textarea {
 
 /* ---------- Active workout ---------- */
 
-.workout-shell { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+/* While the keyboard is open, the last set and Add set can still scroll above it (keyboard.mjs). */
+.workout-shell { padding-bottom: calc(40px + env(safe-area-inset-bottom) + var(--keyboard-height, 0px)); }
 .workout-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 14px; }
 .workout-heading > div { min-width: 0; }
 .workout-heading h1 { margin-bottom: 6px; }

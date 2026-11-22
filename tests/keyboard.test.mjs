@@ -26,18 +26,19 @@ function page() {
 test('sheets and dialogs follow the visible area when the keyboard opens and closes', () => {
   const { window, document, viewport, style, fire } = page();
   followVisualViewport({ window, document });
-  assert.deepEqual(style, { '--viewport-top': '0px', '--viewport-bottom': '0px', '--viewport-height': '780px' });
+  assert.deepEqual(style, { '--viewport-top': '0px', '--viewport-bottom': '0px', '--viewport-height': '780px', '--keyboard-height': '0px' });
   Object.assign(viewport, { offsetTop: 40, height: 400 });
   fire('viewport', 'resize');
-  assert.deepEqual(style, { '--viewport-top': '40px', '--viewport-bottom': '340px', '--viewport-height': '400px' });
+  assert.deepEqual(style, { '--viewport-top': '40px', '--viewport-bottom': '340px', '--viewport-height': '400px', '--keyboard-height': '380px' });
   assert.ok(document.documentElement.attributes.has('data-keyboard'), 'a keyboard-sized shrink marks the keyboard open');
   Object.assign(viewport, { offsetTop: 0, height: 780 });
   fire('viewport', 'scroll');
-  assert.deepEqual(style, { '--viewport-top': '0px', '--viewport-bottom': '0px', '--viewport-height': '780px' });
+  assert.deepEqual(style, { '--viewport-top': '0px', '--viewport-bottom': '0px', '--viewport-height': '780px', '--keyboard-height': '0px' });
   assert.ok(!document.documentElement.attributes.has('data-keyboard'));
   viewport.height = 700;
   fire('viewport', 'resize');
   assert.ok(!document.documentElement.attributes.has('data-keyboard'), 'a hidden toolbar is not a keyboard');
+  assert.equal(style['--keyboard-height'], '0px');
 });
 
 test('the focused field in a sheet or dialog is scrolled to the middle once the keyboard has resized the view', () => {
@@ -58,7 +59,7 @@ test('the focused field in a sheet or dialog is scrolled to the middle once the 
   fire('document', 'focusin', { target: setInput });
   fire('viewport', 'resize');
   runFrames();
-  assert.deepEqual(setInput.scrolled, [], 'the page itself scrolls fine, so fields outside sheets are left alone');
+  assert.deepEqual(setInput.scrolled, [], 'the page scrolls its own fields, given room by --keyboard-height');
   const button = field(true, 'BUTTON');
   document.activeElement = button;
   fire('document', 'focusin', { target: button });
