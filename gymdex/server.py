@@ -55,7 +55,11 @@ _ONCE_LOCK = threading.Lock()
 
 
 def once(route: str, payload: dict, operation):
-    """operation, run at most once per payload["request_id"] for this route."""
+    """operation, run at most once per payload["request_id"] for this route.
+
+    The create and the remembered answer share one transaction, so a crash
+    between them cannot leave a row the phone will duplicate on retry.
+    """
     request_id = payload.get("request_id")
     if not isinstance(request_id, str) or not 0 < len(request_id) <= 512:
         return operation
@@ -65,6 +69,7 @@ def once(route: str, payload: dict, operation):
             answered = db.request_result(connection, route, request_id)
             if answered is not None:
                 return answered
+            connection.execute("BEGIN IMMEDIATE")
             result = operation(connection)
             db.remember_request_result(connection, route, request_id, result)
             return result
@@ -257,11 +262,11 @@ class GymdexHandler(BaseHTTPRequestHandler):
         if (len(parts) == 6 and parts[:2] == ["api", "history"]
                 and parts[3] == "exercises" and parts[5] == "sets"):
             operation = once(parsed.path, payload,
-                             lambda connection: db.add_completed_set(connection, int(parts[2]), int(parts[4])))
+                             lambda connection: db.add_completed_set_in_txn(connection, int(parts[2]), int(parts[4])))
             return self._with_db(operation, status=HTTPStatus.CREATED)
         if len(parts) == 4 and parts[:2] == ["api", "workout-exercises"] and parts[3] == "sets":
             operation = once(parsed.path, payload,
-                             lambda connection: db.add_set(connection, int(parts[2]), payload))
+                             lambda connection: db.add_set_in_txn(connection, int(parts[2]), payload))
             return self._with_db(operation, status=HTTPStatus.CREATED)
         if len(parts) == 4 and parts[:2] == ["api", "workouts"]:
             try:
@@ -270,11 +275,11 @@ class GymdexHandler(BaseHTTPRequestHandler):
                 return self._json_error("Workout not found.", HTTPStatus.NOT_FOUND)
             if parts[3] == "exercises":
                 if "profile_id" in payload:
-                    operation = lambda connection: db.add_recent_profile(
+                    operation = lambda connection: db.add_recent_profile_in_txn(
                         connection, workout_id, id_field(payload, "profile_id")
                     )
                 else:
-                    operation = lambda connection: db.add_workout_exercise(
+                    operation = lambda connection: db.add_workout_exercise_in_txn(
                         connection,
                         workout_id,
                         id_field(payload, "variation_id"),
