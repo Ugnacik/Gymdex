@@ -540,6 +540,23 @@ class ManageCustomExerciseTests(unittest.TestCase):
             db.set_variation_equipment(self.connection, self.heavy['id'], ['Sled', 'prowler'])
         self.assertEqual(self.equipment(self.heavy['id']), ['Sled', 'Prowler'])
 
+    def test_equipment_used_only_on_a_routine_cannot_be_removed(self):
+        routine = db.create_routine(self.connection, self.home['id'], 'Sled day')
+        saved = db.add_routine_exercise(self.connection, routine['id'], self.heavy['id'], 'Sled')
+        self.assertEqual([item['equipment'] for item in saved['exercises']], ['Sled'])
+        variation = next(
+            item for exercise in db.manage_overview(self.connection)['exercises']
+            for item in exercise['variations'] if item['id'] == self.heavy['id']
+        )
+        self.assertEqual(
+            variation['equipment'],
+            [{'name': 'Sled', 'used': True}, {'name': 'Prowler', 'used': False}],
+        )
+        with self.assertRaisesRegex(RuntimeError, 'Sled is used in a routine, so it cannot be removed.'):
+            db.set_variation_equipment(self.connection, self.heavy['id'], ['Prowler'])
+        self.assertEqual(self.equipment(self.heavy['id']), ['Sled', 'Prowler'])
+        self.assertEqual(self.connection.execute('SELECT COUNT(*) FROM routine_exercises').fetchone()[0], 1)
+
     def test_equipment_lists_are_validated_like_new_custom_exercises(self):
         for equipment, message in ((['Sled', 'SLED'], 'unique'), ([], '1 to 20'), (['a|b'], 'cannot contain'),
                                    ('Sled', '1 to 20'), ([' '], '1 to 80'), ([7], 'strings'),
