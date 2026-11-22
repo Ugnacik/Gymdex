@@ -2123,11 +2123,17 @@ def _custom_exercise_rows(connection: sqlite3.Connection) -> list[dict[str, Any]
             # Archived; it can be renamed only when it has no starter catalog Variations.
             "archived": True, "renamable": not _has_starter_variations(connection, exercise_id),
         })
-        # An Equipment value is used when a Workout Exercise of this Variation recorded it.
+        # An Equipment value is used when a Workout Exercise recorded it, or a Routine still lists it.
         equipment = [{"name": row["equipment"], "used": bool(row["used"])} for row in connection.execute(
-            """SELECT equipment, EXISTS (
-                   SELECT 1 FROM workout_exercises
-                   WHERE variation_id = ve.variation_id AND equipment_snapshot = ve.equipment
+            """SELECT equipment, (
+                   EXISTS (
+                       SELECT 1 FROM workout_exercises
+                       WHERE variation_id = ve.variation_id AND equipment_snapshot = ve.equipment
+                   ) OR EXISTS (
+                       SELECT 1 FROM gym_exercise_profiles p
+                       JOIN routine_exercises re ON re.profile_id = p.id
+                       WHERE p.variation_id = ve.variation_id AND p.equipment = ve.equipment
+                   )
                ) AS used
                FROM variation_equipment ve WHERE variation_id = ? ORDER BY position""",
             (variation["id"],),
@@ -2315,6 +2321,13 @@ def set_variation_equipment(
                 (variation_id, value),
             ).fetchone():
                 raise RuntimeError(f"{value} is used in recorded workouts, so it cannot be removed.")
+            if connection.execute(
+                """SELECT 1 FROM gym_exercise_profiles p
+                   JOIN routine_exercises re ON re.profile_id = p.id
+                   WHERE p.variation_id = ? AND p.equipment = ? LIMIT 1""",
+                (variation_id, value),
+            ).fetchone():
+                raise RuntimeError(f"{value} is used in a routine, so it cannot be removed.")
             # Configurations of an unused Equipment value are never used either.
             connection.execute(
                 "DELETE FROM gym_exercise_profiles WHERE variation_id = ? AND equipment = ?",
