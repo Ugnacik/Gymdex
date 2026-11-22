@@ -399,6 +399,7 @@ def request_result(connection: sqlite3.Connection, route: str, request_id: str) 
 
 
 def remember_request_result(connection: sqlite3.Connection, route: str, request_id: str, answer: Any) -> None:
+    """Record the answer in the caller's transaction, so a retry cannot create a second copy."""
     connection.execute(
         "INSERT INTO request_results (route, request_id, answer) VALUES (?, ?, ?)",
         (route, request_id, json.dumps(answer)),
@@ -406,7 +407,6 @@ def remember_request_result(connection: sqlite3.Connection, route: str, request_
     connection.execute(
         "DELETE FROM request_results WHERE created_at < datetime('now', ?)", (f"-{REQUEST_RESULT_DAYS} days",),
     )
-    connection.commit()
 
 
 def rows(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
@@ -1382,6 +1382,22 @@ def add_workout_exercise(
     manufacturer: str = "",
     label: str = "",
 ) -> dict[str, Any]:
+    result = add_workout_exercise_in_txn(
+        connection, workout_id, variation_id, equipment, manufacturer, label,
+    )
+    connection.commit()
+    return result
+
+
+def add_workout_exercise_in_txn(
+    connection: sqlite3.Connection,
+    workout_id: int,
+    variation_id: int,
+    equipment: str,
+    manufacturer: str = "",
+    label: str = "",
+) -> dict[str, Any]:
+    """Insert the Workout Exercise in the caller's transaction (see once() in server.py)."""
     workout = connection.execute(
         "SELECT id, gym_id FROM workouts WHERE id = ? AND completed_at IS NULL",
         (workout_id,),
@@ -1432,7 +1448,6 @@ def add_workout_exercise(
         variation["tracking_type"],
     )
     insert_slots(connection, cursor.lastrowid, previous, len(previous))
-    connection.commit()
     return {
         "id": cursor.lastrowid,
         "position": position,
@@ -1447,6 +1462,15 @@ def add_workout_exercise(
 def add_recent_profile(
     connection: sqlite3.Connection, workout_id: int, profile_id: int
 ) -> dict[str, Any]:
+    result = add_recent_profile_in_txn(connection, workout_id, profile_id)
+    connection.commit()
+    return result
+
+
+def add_recent_profile_in_txn(
+    connection: sqlite3.Connection, workout_id: int, profile_id: int
+) -> dict[str, Any]:
+    """Insert from a recent configuration in the caller's transaction (see once() in server.py)."""
     workout = connection.execute(
         "SELECT gym_id FROM workouts WHERE id = ? AND completed_at IS NULL",
         (workout_id,),
@@ -1460,7 +1484,7 @@ def add_recent_profile(
     ).fetchone()
     if not profile:
         raise LookupError("Exercise configuration not found.")
-    return add_workout_exercise(
+    return add_workout_exercise_in_txn(
         connection,
         workout_id,
         profile["variation_id"],
@@ -1791,6 +1815,15 @@ def add_set(connection: sqlite3.Connection, exercise_id: int, values: dict | Non
     A phone that added the set offline sends the values it showed (weight, result, side,
     set_type), since the set above may have changed on the server since; they replace the copy.
     """
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        return add_set_in_txn(connection, exercise_id, values)
+
+
+def add_set_in_txn(
+    connection: sqlite3.Connection, exercise_id: int, values: dict | None = None
+) -> dict[str, Any]:
+    """Append the set in the caller's transaction (see once() in server.py)."""
     values = {key: values[key] for key in ("weight", "result", "side", "set_type") if key in (values or {})}
     if values:
         weight, result, _ = validate_set_values(
@@ -1798,17 +1831,15 @@ def add_set(connection: sqlite3.Connection, exercise_id: int, values: dict | Non
         values.update({key: value for key, value in (("weight", weight), ("result", result)) if key in values})
         validate_side(values)
         validate_set_type(values)
-    with connection:
-        connection.execute("BEGIN IMMEDIATE")
-        require_active_exercise(connection, exercise_id)
-        added = append_set(connection, exercise_id)
-        if values:
-            connection.execute(
-                f"UPDATE workout_sets SET {', '.join(f'{key} = ?' for key in values)} WHERE id = ?",
-                (*values.values(), added["id"]),
-            )
-            added = _set_row(connection, added["id"])
-        return added
+    require_active_exercise(connection, exercise_id)
+    added = append_set(connection, exercise_id)
+    if values:
+        connection.execute(
+            f"UPDATE workout_sets SET {', '.join(f'{key} = ?' for key in values)} WHERE id = ?",
+            (*values.values(), added["id"]),
+        )
+        added = _set_row(connection, added["id"])
+    return added
 
 
 def validate_set_values(payload: dict) -> tuple[int | float | None, int | None, bool]:
@@ -1936,16 +1967,23 @@ def add_completed_set(
 
     Like Add set in the active workout, it copies the set above (see append_set).
     """
-    _require_completed_id(workout_id, exercise_id)
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        if not connection.execute(
-            """SELECT 1 FROM workout_exercises e JOIN workouts w ON w.id = e.workout_id
-               WHERE e.id = ? AND w.id = ? AND w.completed_at IS NOT NULL""",
-            (exercise_id, workout_id),
-        ).fetchone():
-            raise LookupError("Completed workout exercise not found.")
-        return append_set(connection, exercise_id)
+        return add_completed_set_in_txn(connection, workout_id, exercise_id)
+
+
+def add_completed_set_in_txn(
+    connection: sqlite3.Connection, workout_id: int, exercise_id: int
+) -> dict[str, Any]:
+    """Append the history set in the caller's transaction (see once() in server.py)."""
+    _require_completed_id(workout_id, exercise_id)
+    if not connection.execute(
+        """SELECT 1 FROM workout_exercises e JOIN workouts w ON w.id = e.workout_id
+           WHERE e.id = ? AND w.id = ? AND w.completed_at IS NOT NULL""",
+        (exercise_id, workout_id),
+    ).fetchone():
+        raise LookupError("Completed workout exercise not found.")
+    return append_set(connection, exercise_id)
 
 
 def delete_completed_set(

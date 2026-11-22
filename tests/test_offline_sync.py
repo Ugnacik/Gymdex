@@ -1,5 +1,6 @@
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -91,6 +92,51 @@ class OfflineSyncTests(unittest.TestCase):
             importlib.reload(server)
         self.assertEqual(again[0], first)
         self.assertEqual(self.set_count(added['id']), 2)
+
+    def crash_after_remember(self, method, path, payload):
+        """A request whose create and remembered answer never committed together."""
+        from gymdex import server
+        original = server.db.remember_request_result
+
+        def crash(connection, *args):
+            original(connection, *args)
+            raise sqlite3.OperationalError('disk I/O error')
+
+        server.db.remember_request_result = crash
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                self.request(method, path, payload)
+        finally:
+            server.db.remember_request_result = original
+
+    def test_a_crash_before_the_answer_is_remembered_does_not_duplicate_a_set(self):
+        _, added = self.add_curl()
+        route = f"/api/workout-exercises/{added['id']}/sets"
+        payload = {'request_id': 'lost-answer'}
+        self.crash_after_remember('POST', route, payload)
+        self.assertEqual(self.set_count(added['id']), 1)
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM request_results WHERE request_id = ?", ('lost-answer',)).fetchone())
+        status, _ = self.request('POST', route, payload)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.set_count(added['id']), 2)
+
+    def test_a_crash_before_the_answer_is_remembered_does_not_duplicate_an_exercise(self):
+        route = f"/api/workouts/{self.workout['id']}/exercises"
+        payload = {
+            'variation_id': self.curl['id'], 'equipment': 'Dumbbell',
+            'manufacturer': '', 'label': '', 'request_id': 'lost-exercise',
+        }
+        self.crash_after_remember('POST', route, payload)
+        count = self.connection.execute(
+            'SELECT COUNT(*) FROM workout_exercises WHERE workout_id = ?', (self.workout['id'],)).fetchone()[0]
+        self.assertEqual(count, 0)
+        status, added = self.request('POST', route, payload)
+        self.assertEqual(status, 201)
+        count = self.connection.execute(
+            'SELECT COUNT(*) FROM workout_exercises WHERE workout_id = ?', (self.workout['id'],)).fetchone()[0]
+        self.assertEqual(count, 1)
+        self.assertEqual(added['id'], added['entry']['id'])
 
     def test_add_set_without_values_still_copies_the_set_above(self):
         _, added = self.add_curl()
