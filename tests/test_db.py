@@ -101,7 +101,7 @@ class CatalogUpgradeTests(unittest.TestCase):
         db.initialize(connection)
         db.initialize(connection)
 
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
         for table in ("gyms", "gym_exercise_profiles", "exercise_variations"):
             with self.subTest(table=table):
                 # Nothing is archived after the upgrade.
@@ -127,7 +127,7 @@ class CatalogUpgradeTests(unittest.TestCase):
             "SELECT id FROM exercise_variations WHERE custom = 1"
         )]
         self.assertEqual(custom_ids, [created["id"]])
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
         connection.close()
 
     def test_version_six_database_gains_unrecorded_effort_and_keeps_its_sets(self):
@@ -147,7 +147,7 @@ class CatalogUpgradeTests(unittest.TestCase):
         db.initialize(connection)
         db.initialize(connection)
 
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
         detail = db.completed_workout(connection, workout["id"])
         self.assertEqual(detail["workout_exercises"][0]["sets"], [
             dict(id=item["id"], position=1, weight=80, result=5, completed=1, effort=None, side=None, set_type=None)])
@@ -175,7 +175,7 @@ class CatalogUpgradeTests(unittest.TestCase):
         db.initialize(connection)
         db.initialize(connection)
 
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
         self.assertEqual(db.sets_for_exercise(connection, entry["id"]), [
             dict(id=item["id"], position=1, weight=80, result=5, completed=1, effort="2", side=None, set_type=None)])
         with self.assertRaises(sqlite3.IntegrityError):
@@ -198,7 +198,7 @@ class CatalogUpgradeTests(unittest.TestCase):
         db.initialize(connection)
         db.initialize(connection)
 
-        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 10)
+        self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
         self.assertEqual(db.sets_for_exercise(connection, entry["id"]), [
             dict(id=item["id"], position=1, weight=80, result=5, completed=1, effort=None, side="left", set_type=None)])
         with self.assertRaises(sqlite3.IntegrityError):
@@ -214,6 +214,19 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.connection.close()
         self.temp_dir.cleanup()
+
+    def test_history_counts_look_up_exercises_and_sets_by_index(self):
+        connection = db.connect(Path(self.temp_dir.name) / "plan.sqlite3")
+        db.initialize(connection)
+        plan = " ".join(row[3] for row in connection.execute(
+            """EXPLAIN QUERY PLAN SELECT w.id,
+                   (SELECT COUNT(*) FROM workout_exercises e WHERE e.workout_id = w.id),
+                   (SELECT COUNT(*) FROM workout_sets s JOIN workout_exercises e
+                    ON e.id = s.workout_exercise_id WHERE e.workout_id = w.id AND s.completed = 1)
+               FROM workouts w"""))
+        connection.close()
+        self.assertIn("workout_exercises_workout", plan)
+        self.assertIn("workout_sets_exercise", plan)
 
     def test_workout_keeps_gym_specific_machine_snapshot(self):
         gym_one = db.create_gym(self.connection, "Gym One")

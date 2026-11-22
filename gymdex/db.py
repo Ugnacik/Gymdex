@@ -359,6 +359,18 @@ def migrate(connection: sqlite3.Connection) -> None:
                 due_at REAL NOT NULL
             )""")
             connection.execute("PRAGMA user_version = 10")
+    if version < 11:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            # History counts each Workout's exercises and sets; without these it scans both tables
+            # once per listed Workout, which grows with every Workout logged.
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS workout_exercises_workout ON workout_exercises(workout_id)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS workout_sets_exercise ON workout_sets(workout_exercise_id)"
+            )
+            connection.execute("PRAGMA user_version = 11")
 
 
 def rows(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
