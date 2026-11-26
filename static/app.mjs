@@ -1937,6 +1937,15 @@ async function cancelWorkout() {
   await endWorkout(true);
 }
 
+// Sets with values but no Done tick are kept but left out of Last workout, bests and progress,
+// so Finish says how many there are while Back can still tick them.
+function finishQuestion() {
+  const unticked = state.data.workout_exercises.reduce((count, entry) => count
+    + localSets(entry).filter((set) => !set.completed && (set.weight !== null || set.result !== null)).length, 0);
+  if (!unticked) return "Finish this workout?";
+  return `Finish this workout? ${unticked === 1 ? "1 set has values but isn't" : `${unticked} sets have values but aren't`} marked Done, so ${unticked === 1 ? "it won't" : "they won't"} count.`;
+}
+
 async function endWorkout(cancel) {
   const editor = state.editor;
   if (!editor || editor.busy) return;
@@ -1950,7 +1959,7 @@ async function endWorkout(cancel) {
     asked = true;
     const confirmed = await (cancel
     ? ask("Cancel this workout and discard all its exercises and sets? This cannot be undone.", { confirmLabel: "Cancel workout", danger: true })
-    : ask("Finish this workout?", { confirmLabel: "Finish", cancelLabel: "Back" }));
+    : ask(finishQuestion(), { confirmLabel: "Finish", cancelLabel: "Back" }));
     if (confirmed && !cancel) summary = {
       workout: { ...state.data.active_workout },
       duration: formatElapsed(elapsedMinutes(state.data.active_workout)),
