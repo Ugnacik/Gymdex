@@ -1237,8 +1237,13 @@ function openHistory(initialWorkoutId = null) {
     if (!selectedDetail) return;
     event.preventDefault();
     form.elements.result.required = form.elements.completed.checked;
-    if (!form.reportValidity()) return;
     const status = form.querySelector(".set-status");
+    // Some phones show no validation bubble, so say why nothing was saved.
+    if (!form.reportValidity()) {
+      status.textContent = form.elements.result.validity.valid ? "Check the values, then save." : "Enter the result to save a set marked Done.";
+      form.elements.result.focus();
+      return;
+    }
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     status.textContent = "Saving correction…";
@@ -1813,6 +1818,7 @@ function remapId(type, from, to) {
   if (state.editor && state.data?.active_workout) state.editor.remap(type, from, to);
   else if (state.data) { renameId(state.data, type, from, to); drafts.snapshot(state.data); }
   if (type === "set" && copiedSets.delete(from)) copiedSets.add(to);
+  if (type === "set" && restDue.delete(from)) restDue.add(to);
   if (type === "entry" && state.collapsedExercises.delete(from)) state.collapsedExercises.add(to);
   scheduleWorkoutRender();
 }
@@ -2702,7 +2708,9 @@ function bindSet(form) {
     copiedSets.delete(formSetId(form));
     if (state.editor.busy) return;
     form.elements.result.required = form.elements.completed.checked;
-    state.editor.edit(form.dataset.setId, setValues(form), { valid: form.checkValidity() });
+    const valid = form.checkValidity();
+    state.editor.edit(form.dataset.setId, setValues(form), { valid });
+    if (valid && form.elements.completed.checked && restDue.delete(formSetId(form)) && state.restEnabled) state.restTimer.start();
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2719,9 +2727,15 @@ function bindSet(form) {
     form.requestSubmit();
   });
   form.elements.completed.addEventListener("change", () => {
-    form.elements.result.required = form.elements.completed.checked;
-    if (state.restEnabled && form.elements.completed.checked) unlockRestAudio();
-    if (state.restEnabled && form.elements.completed.checked && form.checkValidity()) state.restTimer.start();
+    const done = form.elements.completed.checked;
+    form.elements.result.required = done;
+    if (state.restEnabled && done) unlockRestAudio();
+    restDue.delete(formSetId(form));
+    if (done && !form.checkValidity()) {
+      // Done before the reps: take the lifter to them; rest starts once they are typed.
+      restDue.add(formSetId(form));
+      form.elements.result.focus();
+    } else if (state.restEnabled && done) state.restTimer.start();
     form.requestSubmit();
   });
   form.querySelector(".set-retry").addEventListener("click", () => {
@@ -2742,6 +2756,8 @@ function formSetId(form) {
 // Sets that Add set copied from the set above and that nobody has typed into or completed
 // since. Last workout may overwrite their values; anything typed stays protected.
 const copiedSets = new Set();
+// Sets marked Done before their reps or seconds were typed, whose rest starts once they are.
+const restDue = new Set();
 
 // Fills only the fields still empty, or every field of an untouched Add set copy, so a stray
 // tap never overwrites what was typed.
@@ -2791,6 +2807,7 @@ function forgetWorkoutMarks() {
   for (const { timer } of shownStatus.values()) clearTimeout(timer);
   shownStatus.clear();
   copiedSets.clear();
+  restDue.clear();
 }
 
 // A set or note whose latest value reached the server.
