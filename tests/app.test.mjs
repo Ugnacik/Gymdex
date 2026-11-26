@@ -1933,6 +1933,17 @@ test('Finish it explains why a workout with an unsaved set cannot finish yet', a
   assert.deepEqual(requests, ['GET /api/bootstrap']);
 });
 
+test('Finish says how many sets have values but are not marked Done', async () => {
+  const sets = [{ id: 2, position: 1, weight: 60, result: 8, completed: true }, { id: 4, position: 2, weight: 60, result: 8, completed: false },
+    { id: 5, position: 3, weight: null, result: null, completed: false }];
+  const app = await harness(storage(), { workout_exercises: [{ id: 3, exercise_name: 'Bench Press', variation_name: 'Standard',
+    equipment: 'Barbell', previous_sets: [], sets }] }, { now: Date.parse('2026-09-22T16:00:00Z') });
+  const questions = [];
+  app.env.ask = async (question) => { questions.push(question); return false; };
+  await app.nodes['#stale-finish'].events.click();
+  assert.deepEqual(questions, ["Finish this workout? 1 set has values but isn't marked Done, so it won't count."]);
+});
+
 test('declining the finish question leaves the workout without a warning', async () => {
   const app = await harness(storage(), {}, { now: Date.parse('2026-09-22T16:00:00Z') });
   const answer = deferred();
