@@ -2438,7 +2438,7 @@ async function saveReplacedExercise(choice, control = null) {
     buttons = [...document.querySelectorAll("#picker button")];
     buttons.forEach((button) => { button.disabled = true; });
     const replacement = pickedEntry(choice);
-    if (!replacement || !state.editor.replaceExercise(entry.id, replacement, choice)) throw new Error("This exercise cannot be replaced right now.");
+    if (!replacement || !await state.editor.replaceExercise(entry.id, replacement, choice)) throw new Error("This exercise cannot be replaced right now.");
     replaced = true;
     const focus = replacing.focus;
     swallowTaps(control);

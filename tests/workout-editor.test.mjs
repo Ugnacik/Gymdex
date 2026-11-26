@@ -487,4 +487,26 @@ test('sets typed after the server refuses a replacement wait for Retry or Discar
   editor.outbox.discard(editor.outbox.failed.id);
   assert.equal(await editor.save(2), true);
   assert.equal(requests.at(-1).path, '/api/sets/2');
+
+test('a replacement that clears the sets waits for a set save already on its way', async () => {
+  const initial = data();
+  Object.assign(initial.workout_exercises[0], { tracking_type: 'repetitions', assisted: 0 });
+  const { editor, env, requests } = fixture(undefined, initial);
+  const saving = deferred();
+  env.request = async (path, options) => {
+    if (path === '/api/sets/2') return saving.promise;
+    return { ok: true };
+  };
+  editor.edit(2, values);
+  const saved = editor.save(2);
+  const replaced = editor.replaceExercise(3, { variation_id: 9, exercise_name: 'Plank', tracking_type: 'duration', assisted: 0 }, { variation_id: 9 });
+  await drain();
+  assert.deepEqual(requests.map(({ path }) => path), ['/api/sets/2'], 'the clear is not sent while the save is on its way');
+  saving.resolve({ id: 2, weight: -12.5, result: 8, completed: true });
+  await saved;
+  assert.equal(await replaced, true);
+  await drain();
+  assert.deepEqual(requests.map(({ path }) => path), ['/api/sets/2', '/api/workouts/1/exercises/3/replace']);
+  assert.deepEqual(editor.data.workout_exercises[0].sets.map(({ weight, result, completed }) => ({ weight, result, completed })),
+    [{ weight: null, result: null, completed: false }], 'the late answer does not bring the old values back');
 });
