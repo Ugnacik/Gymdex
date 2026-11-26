@@ -14,7 +14,7 @@ function page() {
       remove() { this.parentNode.children = this.parentNode.children.filter((item) => item !== this); this.isConnected = false; },
       setAttribute(name, value) { this.attributes[name] = value; },
       addEventListener(event, callback) { (listeners[event] ??= []).push(callback); },
-      dispatch(event, target = this) { (listeners[event] ?? []).forEach((callback) => callback({ target, preventDefault() {} })); },
+      dispatch(event, target = this, extra = {}) { (listeners[event] ?? []).forEach((callback) => callback({ target, preventDefault() {}, ...extra })); },
       click() { this.dispatch('click'); },
       focus() { document.activeElement = this; },
       showModal() { this.open = true; this.returnValue = ''; },
@@ -276,4 +276,13 @@ test('a failed replace shows its error and offers to try again', async () => {
   await settle();
   assert.deepEqual(await answer, { id: 1 });
   assert.equal(runs, 2);
+});
+
+test('a tap carried over from the button that asked does not confirm', async () => {
+  const { document, sheet, button } = page();
+  const answer = confirmInPage(document, 'Delete set 2?', { confirmLabel: 'Delete set' });
+  button('Delete set').dispatch('click', undefined, { timeStamp: performance.now() + 50 });
+  assert.equal(sheet().open, true);
+  button('Delete set').dispatch('click', undefined, { timeStamp: performance.now() + 1000 });
+  assert.equal(await answer, true);
 });

@@ -2,6 +2,9 @@
 // (an iOS WKWebView) answer with false without showing anything. The sheet opens as a
 // modal dialog, so it stacks above an open dialog and an inert page. Only its action
 // button answers yes; the safe button, Escape and a backdrop tap answer no.
+// How long after the sheet opens a tap on its action button still belongs to the tap that opened it.
+const CARRIED_TAP_MS = 400;
+
 export function confirmInPage(document, question, { confirmLabel, cancelLabel = "Keep", danger = false }) {
   const returnFocus = document.activeElement;
   const element = (tagName, className, text) =>
@@ -18,8 +21,13 @@ export function confirmInPage(document, question, { confirmLabel, cancelLabel = 
   actions.append(keep, confirm);
   body.append(text, actions);
   dialog.append(body);
+  let opened = 0;
   keep.addEventListener("click", () => dialog.close());
-  confirm.addEventListener("click", () => dialog.close("confirm"));
+  // The second tap of a quick double tap on the button that asked lands here; it is not a yes.
+  confirm.addEventListener("click", (event) => {
+    if (event.timeStamp && event.timeStamp - opened < CARRIED_TAP_MS) return;
+    dialog.close("confirm");
+  });
   // The body fills the dialog, so a click targeting the dialog itself landed on the backdrop.
   dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
   document.body.append(dialog);
@@ -30,6 +38,7 @@ export function confirmInPage(document, question, { confirmLabel, cancelLabel = 
       resolve(dialog.returnValue === "confirm");
     });
     dialog.showModal();
+    opened = performance.now();
     keep.focus();
   });
 }
