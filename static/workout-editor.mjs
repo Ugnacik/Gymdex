@@ -332,12 +332,19 @@ export class WorkoutEditor {
   }
 
   // entry as for addExercise. A different Tracking Type or Assisted clears the sets' values,
-  // so their drafts go too, like on the server.
-  replaceExercise(entryId, entry, body) {
+  // so their drafts go too, like on the server. A set save already on its way finishes first,
+  // since arriving after the clear it would write the old values back.
+  async replaceExercise(entryId, entry, body) {
     entryId = this.#id(entryId);
-    const current = this.data.workout_exercises.find((item) => item.id === entryId);
+    const clears = (item) => item.tracking_type !== entry.tracking_type || Boolean(item.assisted) !== Boolean(entry.assisted);
+    let current = this.data.workout_exercises.find((item) => item.id === entryId);
     if (!current) return false;
-    if (current.tracking_type !== entry.tracking_type || Boolean(current.assisted) !== Boolean(entry.assisted)) {
+    if (clears(current)) {
+      await Promise.allSettled(current.sets.map((set) => this.#items.get(set.id)?.pending).filter(Boolean));
+      current = this.data.workout_exercises.find((item) => item.id === entryId);
+      if (!current) return false;
+    }
+    if (clears(current)) {
       for (const set of current.sets) {
         this.#clear(this.#items.get(set.id)?.timer);
         this.#drafts.remove(this.data.active_workout.id, set.id);
