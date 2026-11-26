@@ -2590,8 +2590,10 @@ async function chooseSetType(form) {
   const set = entry?.sets.find((item) => item.id === formSetId(form));
   if (!set) return;
   const current = form.elements.set_type.value || null;
-  const side = form.elements.side.value || null;
-  const sides = recordsSides(entry) ? SIDES.map((value) => ({ value: `side:${value}`, label: `${sideText(value)} side`, wide: true })) : [];
+  const side = form.elements.side.value;
+  // Both takes one set back to both sides without turning Record sides off for the others.
+  const sides = recordsSides(entry) ? ["", ...SIDES].map((value) => ({ value: `side:${value}`,
+    label: value ? `${sideText(value)} side` : "Both sides", wide: true })) : [];
   const picked = await choose(setName(entry, entry.sets.indexOf(set)), {
     choices: [...[null, ...SET_TYPES].map((value) => ({ value, label: setTypeText(value), wide: true })), ...sides],
     selected: [current, `side:${side}`],
