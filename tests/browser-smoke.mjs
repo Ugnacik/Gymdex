@@ -43,6 +43,8 @@ try {
   const read = async path => (await context.request.get(base + path)).json();
   const screenshot = name => page.screenshot({ path: join(artifacts, name + '.png') });
   const check = (name, value) => { assert.ok(value, name); checks.push(name); };
+  // A confirm sheet ignores its action button for a moment after opening (the rest of a double tap), as a person reads it.
+  const readQuestion = () => page.waitForTimeout(450);
   async function verifyCreateAccessible(surface) {
     // Measure only after the sheet's entrance slide, or results and Create are read on different frames.
     await page.locator('#picker .sheet').evaluate(sheet => Promise.all(sheet.getAnimations().map(animation => animation.finished)));
@@ -570,6 +572,7 @@ try {
   await page.evaluate(() => scrollTo(0, 0));
   await screenshot('sync-refused');
   await page.locator('[data-sync-discard]').click();
+  await readQuestion();
   await page.locator('.confirm-sheet', { hasText: 'Discard reordering exercises?' }).getByRole('button', { name: 'Discard change' }).click();
   await page.locator('#sync-status[data-sync="synced"]').waitFor();
   check('Discard asks, then shows the server order again', await page.locator('.exercise-summary h3').first().innerText() === 'Bench Press');
@@ -660,6 +663,7 @@ try {
   await second.locator('[name=result]').fill('6');
   await second.locator('[name=weight]').fill('50');
   await page.locator('[data-finish-workout]').click();
+  await readQuestion();
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.locator('.finish-summary').waitFor();
   check('Finish shows summary heading without a manual scroll', (await page.locator('#finish-summary-title').boundingBox()).y >= 0);
@@ -705,6 +709,7 @@ try {
   check('Keeping the routine changes nothing', (await read('/api/routines?gym_id=1')).routines.find(routine => routine.id === savedRoutine.id).exercises.length === 0
     && await offerReplace.isVisible());
   await offerReplace.click();
+  await readQuestion();
   await replaceQuestion.getByRole('button', { name: 'Replace routine', exact: true }).click();
   await textSheet.waitFor({ state: 'detached' });
   const afterReplace = (await read('/api/routines?gym_id=1')).routines;
@@ -897,6 +902,7 @@ try {
   const cardOf = name => page.locator('.workout-exercise-card', { has: page.locator('.exercise-summary h3', { hasText: name }) });
   const confirmSheet = page.locator('.confirm-sheet');
   const answer = async label => {
+    await readQuestion();
     await confirmSheet.getByRole('button', { name: label, exact: true }).click();
     await confirmSheet.waitFor({ state: 'detached' });
   };
@@ -1124,6 +1130,7 @@ try {
   check('Editing the set below the earlier best removes its record mark', await recordBadge.isHidden());
   await recordSet.locator('[name=weight]').fill('200');
   await page.locator('[data-finish-workout]').first().click();
+  await readQuestion();
   await confirmSheet.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.locator('.finish-summary').waitFor();
   const summaryRecords = await page.locator('.finish-summary .record-list').innerText();
@@ -1255,6 +1262,7 @@ try {
   // Finishing offline queues the finish behind everything else.
   await context.setOffline(true);
   await page.locator('[data-finish-workout]').first().click();
+  await readQuestion();
   await confirmSheet.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.locator('#toast', { hasText: 'Workout finished on this phone' }).waitFor();
   check('An offline finish is kept on the phone', (await read('/api/bootstrap')).active_workout?.id === offlineWorkout.id
