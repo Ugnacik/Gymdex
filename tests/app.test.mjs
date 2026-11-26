@@ -1743,6 +1743,27 @@ async function tapEffort(app) {
   await settle();
 }
 
+test('the set marker sheet takes one sided set back to both sides', async () => {
+  const app = await harness(storage(), { workout_exercises: [{ ...pressEntry,
+    sets: [{ id: 2, position: 1, weight: 60, result: 8, completed: true, side: 'right' }] }] });
+  Object.assign(app.form.elements, { side: { value: 'right' }, set_type: { value: '' } });
+  Object.assign(app.form.elements.weight, { value: '60' });
+  Object.assign(app.form.elements.result, { value: '8' });
+  app.form.elements.completed.checked = true;
+  const list = node();
+  app.form.closest = (selector) => selector === '.sets-list' ? list : null;
+  let offered;
+  app.env.choose = async (question, options) => { offered = options; return 'side:'; };
+  const bodies = [];
+  app.env.fetch = async (path, options) => { bodies.push(JSON.parse(options.body)); return response({ id: 2, ...JSON.parse(options.body) }); };
+  const marker = { closest: () => app.form };
+  await app.nodes['#app'].events.click({ target: { closest: (selector) => selector === '[data-set-type]' ? marker : null } });
+  await settle();
+  assert.deepEqual(offered.choices.filter((choice) => choice.value?.startsWith?.('side:')).map((choice) => choice.label), ['Both sides', 'Right side', 'Left side']);
+  assert.equal(app.form.elements.side.value, '');
+  assert.equal(bodies.at(-1).side, null);
+});
+
 const pressEntry = { id: 3, variation_id: 11, exercise_name: 'Bench Press', variation_name: 'Standard', equipment: 'Barbell',
   tracking_type: 'repetitions', previous_sets: [], sets: [{ id: 2, position: 1, weight: null, result: null, completed: false }] };
 const plankEntry = { id: 4, variation_id: 12, exercise_name: 'Plank', variation_name: 'Front Plank', equipment: 'Bodyweight',
