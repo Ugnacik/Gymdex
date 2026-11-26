@@ -1355,6 +1355,16 @@ def _choose_configuration(
         raise ValueError("That equipment is not available for this exercise.")
     manufacturer = " ".join(manufacturer.split())[:80]
     label = " ".join(label.split())[:80]
+    # Machine details typed with other capitals mean the saved machine, so its history continues.
+    saved = connection.execute(
+        """SELECT manufacturer, label FROM gym_exercise_profiles
+           WHERE gym_id = ? AND variation_id = ? AND equipment = ?
+             AND manufacturer = ? COLLATE NOCASE AND label = ? COLLATE NOCASE
+           ORDER BY archived_at IS NOT NULL, id LIMIT 1""",
+        (gym_id, variation_id, equipment, manufacturer, label),
+    ).fetchone()
+    if saved:
+        manufacturer, label = saved["manufacturer"], saved["label"]
     connection.execute(
         """INSERT OR IGNORE INTO gym_exercise_profiles
            (gym_id, variation_id, equipment, manufacturer, label)
