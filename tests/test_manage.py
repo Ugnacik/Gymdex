@@ -293,6 +293,17 @@ class ManageConfigurationTests(unittest.TestCase):
         self.assertFalse(configuration['archived'])
         self.assertEqual(self.recent(), [('Standard', 'Barbell', '', 'Rack 1')])
 
+    def test_machine_details_typed_with_other_capitals_reuse_the_saved_configuration(self):
+        self.completed_workout_with('Rack 1')
+        configuration_id = self.configuration_id(label='Rack 1')
+        workout = db.start_workout(self.connection, self.home['id'])
+
+        entry = db.add_workout_exercise(self.connection, workout['id'], self.press['id'], 'Barbell', '', 'rack 1')
+
+        self.assertEqual(self.connection.execute('SELECT gym_profile_id, label_snapshot FROM workout_exercises WHERE id = ?',
+                                                 (entry['id'],)).fetchone()[:], (configuration_id, 'Rack 1'))
+        self.assertEqual(self.recent(), [('Standard', 'Barbell', '', 'Rack 1')])
+
     def test_repeat_skips_archived_configurations_and_variations_and_counts_them(self):
         sled = db.create_exercise(self.connection, 'Sled Push', 'Heavy', 'duration', ['Sled'])
         workout = db.start_workout(self.connection, self.home['id'])
