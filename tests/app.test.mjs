@@ -1317,8 +1317,8 @@ test('progress shows a chart and numeric history for an exercise', async () => {
     urls.push(url);
     if (url.startsWith('/api/catalog')) return response({ catalog: [{ id: 17, exercise_name: 'Leg Press', variation_name: 'Standard', equipment: ['Machine'] }] });
     return response({ variation_id: 17, exercise_name: 'Leg Press', variation_name: 'Standard', tracking_type: 'repetitions', points: [
-      { workout_id: 1, completed_at: '2026-09-21 10:00:00', best_weight: 80, best_result: 8, completed_sets: 3 },
-      { workout_id: 2, completed_at: '2026-09-22 10:00:00', best_weight: 90, best_result: 10, completed_sets: 3 },
+      { workout_id: 1, started_at: '2026-09-21 10:00:00', best_weight: 80, best_result: 8, completed_sets: 3 },
+      { workout_id: 2, started_at: '2026-09-22 10:00:00', best_weight: 90, best_result: 10, completed_sets: 3 },
     ] });
   };
   await app.nodes['#open-progress'].events.click();

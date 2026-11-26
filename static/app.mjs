@@ -1335,13 +1335,13 @@ function progressChart(points, metric, unit) {
     ${xy.length > 1 ? `<polyline points="${path}" />` : ""}
     ${xy.map((point, index) => {
       const source = points[plotted[index].index];
-      return `<g role="button" tabindex="0" data-progress-point="${plotted[index].index}" aria-label="View sets from ${escapeHtml(formatLocalDateTime(source.completed_at))}: ${escapeHtml(plotted[index].value)} ${metric === "best_weight" ? "kg" : escapeHtml(unit)}">
+      return `<g role="button" tabindex="0" data-progress-point="${plotted[index].index}" aria-label="View sets from ${escapeHtml(formatLocalDateTime(source.started_at))}: ${escapeHtml(plotted[index].value)} ${metric === "best_weight" ? "kg" : escapeHtml(unit)}">
         <circle class="point-hit" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="16" />
         <circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="4.5" />
       </g>`;
     }).join("")}
-    <text x="60" y="160">${escapeHtml(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(parseServerTime(points[0].completed_at)))}</text>
-    ${points.length > 1 ? `<text x="292" y="160" text-anchor="end">${escapeHtml(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(parseServerTime(points.at(-1).completed_at)))}</text>` : ""}
+    <text x="60" y="160">${escapeHtml(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(parseServerTime(points[0].started_at)))}</text>
+    ${points.length > 1 ? `<text x="292" y="160" text-anchor="end">${escapeHtml(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(parseServerTime(points.at(-1).started_at)))}</text>` : ""}
     <text x="4" y="29">${escapeHtml(high)}</text><text x="4" y="129">${escapeHtml(low)}</text>
   </svg>`;
 }
@@ -1356,7 +1356,7 @@ function renderProgressData(data, metric) {
       <p class="field-help">Tap a point to see its completed sets. Best weight and best ${unit} may come from different sets.</p>
       <div id="progress-point-details" class="progress-point-details" role="status"></div>
       <div class="progress-table-wrap"><table class="progress-table"><caption class="visually-hidden">Completed workout progress</caption><thead><tr><th scope="col">Workout</th><th scope="col">Best ${unit}</th><th scope="col">Best weight</th><th scope="col">Sets</th></tr></thead><tbody>
-      ${points.map((point) => `<tr><th scope="row">${escapeHtml(formatLocalDateTime(point.completed_at))}</th><td>${point.best_result ?? "—"}</td><td>${point.best_weight === null ? "—" : `${escapeHtml(Math.abs(point.best_weight))} kg${point.best_weight < 0 ? " assistance" : ""}`}</td><td>${point.completed_sets}</td></tr>`).join("")}
+      ${points.map((point) => `<tr><th scope="row">${escapeHtml(formatLocalDateTime(point.started_at))}</th><td>${point.best_result ?? "—"}</td><td>${point.best_weight === null ? "—" : `${escapeHtml(Math.abs(point.best_weight))} kg${point.best_weight < 0 ? " assistance" : ""}`}</td><td>${point.completed_sets}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="empty"><h3>No completed sets yet</h3><p>Finish a workout with completed sets to see progress here.</p></div>`}`;
 }
 
@@ -1413,7 +1413,7 @@ async function openProgress(initialVariationId = null, initialGymId = null, init
       if (version !== pointRequest || !dialog.open) return;
       const entries = detail.workout_exercises.filter(entry => entry.variation_id === variationId
         && (!selectedConfig || ["equipment", "manufacturer", "label"].every(field => (entry[field] ?? "") === (selectedConfig[field] ?? ""))));
-      panel.innerHTML = `<p><strong>${escapeHtml(formatLocalDateTime(point.completed_at))}</strong> · ${escapeHtml(detail.workout.gym_name)}</p>
+      panel.innerHTML = `<p><strong>${escapeHtml(formatLocalDateTime(point.started_at))}</strong> · ${escapeHtml(detail.workout.gym_name)}</p>
         ${entries.map(entry => `<p>${escapeHtml(configurationLabel(entry))}</p><ul>${entry.sets.filter(set => set.completed && set.set_type !== "warmup").map(set =>
           `<li>${set.side ? `${sideText(set.side)} · ` : ""}${set.result} ${entry.tracking_type === "duration" ? "seconds" : "reps"} · ${set.weight === null ? "No weight recorded" : `${Math.abs(set.weight)} kg${set.weight < 0 ? " assistance" : ""}`}${set.effort ? ` · ${effortText(set.effort)}` : ""}</li>`).join("")}</ul>`).join("") || "<p>No matching completed sets remain.</p>"}`;
       panel.scrollIntoView?.({ block: "nearest" });

@@ -1310,7 +1310,7 @@ def exercise_progress(
     if not variation:
         raise LookupError("Exercise variation not found.")
     points = rows(connection.execute(
-        """SELECT w.id AS workout_id, w.completed_at,
+        """SELECT w.id AS workout_id, w.started_at,
                   MAX(s.weight) AS best_weight, MAX(s.result) AS best_result,
                   COUNT(s.id) AS completed_sets
            FROM workouts w
@@ -1321,7 +1321,7 @@ def exercise_progress(
              AND (? IS NULL OR e.equipment_snapshot = ?)
              AND (? IS NULL OR e.manufacturer_snapshot = ?)
              AND (? IS NULL OR e.label_snapshot = ?)
-           GROUP BY w.id ORDER BY w.completed_at, w.id""",
+           GROUP BY w.id ORDER BY w.started_at, w.id""",
         (variation_id, gym_id, gym_id, equipment, equipment,
          manufacturer, manufacturer, label, label),
     ))
