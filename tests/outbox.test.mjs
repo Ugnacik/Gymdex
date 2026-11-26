@@ -272,3 +272,15 @@ test('removing, moving, replacing and finishing apply idempotently, and a 404 on
   assert.equal(data().active_workout, null);
   assert.deepEqual(workoutOps.finish.request({ workoutId: 1 }), { method: 'POST', path: '/api/workouts/1/complete', body: {} });
 });
+
+test('changing the machine offline drops the old machine\'s Last workout and bests until the server answers', () => {
+  const { outbox, data } = opsHarness();
+  Object.assign(data().workout_exercises[0], { equipment: 'Dumbbell', previous_sets: [{ weight: 20, result: 8 }], record_bests: { '': { weight: 20 } } });
+  const op = { kind: 'changeMachine', workoutId: 1, entryId: 3, body: { equipment: 'Machine', manufacturer: '', label: '' } };
+  workoutOps.changeMachine.apply(data(), op, outbox);
+  const entry = data().workout_exercises[0];
+  assert.deepEqual([entry.equipment, entry.previous_sets, entry.record_bests], ['Machine', [], {}]);
+  assert.equal(entry.sets[0].weight, 60);
+  workoutOps.changeMachine.done(op, { entry: { id: 3, equipment: 'Machine', previous_sets: [{ weight: 50, result: 10 }], record_bests: {} } }, outbox);
+  assert.deepEqual(entry.previous_sets, [{ weight: 50, result: 10 }]);
+});

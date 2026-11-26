@@ -177,7 +177,8 @@ export const workoutOps = {
     describe: () => "changing the machine",
     apply(data, op, outbox) {
       const entry = entryOf(data, outbox.resolve(op.entryId));
-      if (entry) Object.assign(entry, op.body);
+      // Last workout and bests belong to the old machine; the server's answer brings the new one's.
+      if (entry) Object.assign(entry, op.body, { previous_sets: [], record_bests: {} });
     },
     request: (op, outbox) => ({ method: "PUT", path: `/api/workouts/${op.workoutId}/exercises/${outbox.resolve(op.entryId)}/configuration`, body: op.body }),
     done(op, answer, outbox) { adoptEntry(outbox.context.data(), answer?.entry); outbox.context.changed?.(); },
