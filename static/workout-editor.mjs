@@ -62,9 +62,10 @@ export class WorkoutEditor {
   get outbox() { return this.#outbox; }
 
   // A draft can go to the server once what it belongs to exists there and no earlier
-  // structural change is still queued in front of it.
+  // structural change is still queued in front of it. A refused change counts too: until Retry
+  // or Discard, the server still has the workout as it was before it (another exercise, say).
   #ready(key) {
-    if (this.#outbox.runnable) return false;
+    if (this.#outbox.size) return false;
     if (typeof key === "number") return this.#outbox.known(key);
     const target = key.slice("note:".length);
     return target === "workout" || this.#outbox.known(Number(target.slice("exercise:".length)));

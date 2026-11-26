@@ -470,3 +470,21 @@ test('a replaced editor leaves its waiting autosave and late answers to the new 
   assert.equal(requests.length, 1);
   assert.deepEqual(snapshots, []);
 });
+
+test('sets typed after the server refuses a replacement wait for Retry or Discard', async () => {
+  const { editor, env, requests } = fixture();
+  env.request = async (path, options) => {
+    if (path.endsWith('/replace')) throw Object.assign(new Error('Conflict'), { status: 409 });
+    return options.method === 'PUT' ? { id: 2, ...JSON.parse(options.body) } : { ok: true };
+  };
+  editor.replaceExercise(3, { variation_id: 9, exercise_name: 'Plank', tracking_type: 'duration' }, { variation_id: 9 });
+  await drain();
+  assert.ok(editor.outbox.failed);
+  editor.edit(2, values);
+  assert.equal(await editor.save(2), false);
+  assert.deepEqual(requests.map(({ path }) => path), ['/api/workouts/1/exercises/3/replace'],
+    'the server still has the old exercise, so the set would land on it');
+  editor.outbox.discard(editor.outbox.failed.id);
+  assert.equal(await editor.save(2), true);
+  assert.equal(requests.at(-1).path, '/api/sets/2');
+});
