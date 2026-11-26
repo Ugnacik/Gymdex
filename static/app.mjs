@@ -1848,7 +1848,10 @@ function scheduleWorkoutRender() {
 function startBlocked() {
   if (!outbox.size) return false;
   outbox.kick();
-  showToast("Your last workout is still syncing from this phone. Connect to the internet and wait for Synced, then start a new one.");
+  // A refused change waits for a decision, so waiting for Synced would never end.
+  showToast(outbox.failed
+    ? "The server refused a change from your last workout. Tap Retry or Discard change at the top, then start a new one."
+    : "Your last workout is still syncing from this phone. Connect to the internet and wait for Synced, then start a new one.");
   return true;
 }
 
@@ -1987,6 +1990,7 @@ async function endWorkout(cancel) {
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
     showToast(cancel ? "Workout canceled."
+      : outbox.failed ? "Workout finished on this phone. It syncs after you Retry or Discard the refused change at the top."
       : outbox.size && (state.unavailable || !navigator.onLine) ? "Workout finished on this phone. It syncs when you are back online." : "Workout finished.");
   } catch (error) { showToast(error.message); }
 }
