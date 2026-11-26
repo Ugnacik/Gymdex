@@ -283,6 +283,18 @@ class CompletedWorkoutSetsTests(unittest.TestCase):
     def best_results(self):
         return [p['best_result'] for p in db.exercise_progress(self.connection, self.press['id'])['points']]
 
+    def test_progress_dates_a_workout_by_its_start_even_when_finished_days_later(self):
+        late, _ = self.completed(8)
+        on_time, _ = self.completed(10)
+        times = {late['id']: ('2026-10-21 16:00:00', '2026-10-24 11:00:00'),
+                 on_time['id']: ('2026-10-22 16:00:00', '2026-10-22 17:00:00')}
+        for workout_id, (started, finished) in times.items():
+            self.connection.execute('UPDATE workouts SET started_at = ?, completed_at = ? WHERE id = ?',
+                                    (started, finished, workout_id))
+        points = db.exercise_progress(self.connection, self.press['id'])['points']
+        self.assertEqual([(p['workout_id'], p['started_at']) for p in points],
+                         [(late['id'], '2026-10-21 16:00:00'), (on_time['id'], '2026-10-22 16:00:00')])
+
     def test_deleting_a_set_closes_the_gap_and_updates_progress_and_last_workout(self):
         workout, entry = self.completed(8, 12, 6)
         top = db.sets_for_exercise(self.connection, entry['id'])[1]
