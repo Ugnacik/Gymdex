@@ -44,7 +44,7 @@ function setForm(setId, position) {
     isConnected: true, dataset: { setId: String(setId), entryId: '3', setLabel: `set ${position}` },
     elements: { weight: Object.assign(node(), { value: '', attributes: { 'aria-label': `Bench Press, set ${position} weight in kilograms` },
       getAttribute(name) { return this.attributes[name]; }, setAttribute(name, value) { this.attributes[name] = value; } }),
-    result: { value: '', required: false },
+    result: Object.assign(node(), { value: '', required: false }),
       completed: Object.assign(node(), { checked: false }) },
     querySelector: (selector) => formNodes[selector],
     checkValidity: () => !form.elements.result.required || form.elements.result.value !== '',
@@ -565,6 +565,19 @@ test('a valid completed set starts the optional rest timer while offline', async
   app.nodes['#rest-pause'].events.click();
   assert.equal(app.nodes['#rest-status'].textContent, 'Paused');
   app.nodes['#rest-pause'].events.click();
+  assert.equal(app.nodes['#rest-status'].textContent, 'Resting');
+});
+
+test('Done before the reps takes you to them and starts the rest once they are typed', async () => {
+  const disk = storage();
+  disk.setItem('gymdex:rest:v1', JSON.stringify({ enabled: true, duration: 30 }));
+  const app = await harness(disk);
+  app.form.elements.completed.checked = true;
+  app.form.elements.completed.events.change();
+  assert.equal(app.form.elements.result.focused, true);
+  assert.equal(app.nodes['#rest-status'].textContent, 'Ready after a completed set');
+  app.form.elements.result.value = '8';
+  app.form.events.input();
   assert.equal(app.nodes['#rest-status'].textContent, 'Resting');
 });
 
