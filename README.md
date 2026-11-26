@@ -276,8 +276,8 @@ missing starter variations back when it starts.
   that use it, which no workout uses either. Tracking type and Assisted stay as
   created.
 - **Delete** appears for a variation no workout uses. It removes the variation,
-  its equipment and saved configurations, and the exercise too once it has no
-  variations left.
+  its equipment and saved configurations, any routine lines that list it, and
+  the exercise too once it has no variations left.
 - **Archive** appears for a variation used in a workout. It disappears from the
   exercise picker and Recent, but history, progress, and the CSV export keep
   it, and Progress still offers it, marked "(archived)". If another phone still
