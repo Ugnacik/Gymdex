@@ -487,6 +487,7 @@ test('sets typed after the server refuses a replacement wait for Retry or Discar
   editor.outbox.discard(editor.outbox.failed.id);
   assert.equal(await editor.save(2), true);
   assert.equal(requests.at(-1).path, '/api/sets/2');
+});
 
 test('a replacement that clears the sets waits for a set save already on its way', async () => {
   const initial = data();
