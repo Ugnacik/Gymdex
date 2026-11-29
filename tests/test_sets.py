@@ -490,6 +490,16 @@ class SetTests(unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertIsInstance(body['error'], str)
 
+    def test_start_workout_route_refuses_a_second_active_workout_and_bad_gyms(self):
+        self.assertEqual(self.request('POST', '/api/workouts', {'gym_id': self.gym['id']})[0], 409)
+        db.complete_workout(self.connection, self.workout['id'])
+        self.assertEqual(self.request('POST', '/api/workouts', {'gym_id': 0})[0], 400)
+        self.assertEqual(self.request('POST', '/api/workouts', {'gym_id': 99999})[0], 404)
+        status, started = self.request('POST', '/api/workouts', {'gym_id': self.gym['id']})
+        self.assertEqual((status, started['gym_id']), (201, self.gym['id']))
+        self.assertEqual(self.request('POST', '/api/gyms', {'name': '   '})[0], 400)
+        self.assertEqual(self.request('POST', '/api/gyms', {'name': 'x' * 81})[0], 400)
+
     def test_cancel_discards_active_workout_and_preserves_history_and_profiles(self):
         self.save(self.first_set())
         completed_id = self.workout['id']

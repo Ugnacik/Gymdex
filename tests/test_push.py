@@ -180,6 +180,10 @@ class ReminderTests(unittest.TestCase):
         status, info = self.request("GET", "/api/push")
         self.assertEqual((status, info["subscriptions"], info["available"]), (200, 1, False))
         self.assertEqual(self.request("POST", "/api/push/subscriptions", {"endpoint": "http://x", "keys": keys})[0], 400)
+        for refused in ("file:///tmp/gymdex", "javascript:void", "https://" + "x" * 2049):
+            with self.subTest(endpoint=refused[:32]):
+                self.assertEqual(self.request("POST", "/api/push/subscriptions",
+                                              {"endpoint": refused, "keys": keys})[0], 400)
         self.assertEqual(self.request("POST", "/api/push/subscriptions", {"endpoint": endpoint, "keys": {"auth": "x"}})[0], 400)
         self.assertEqual(self.request("POST", "/api/push/rest", {"remaining_ms": 120_000}), (200, {"rest_due_in_ms": 120_000}))
         self.assertEqual(self.request("POST", "/api/push/rest", {"remaining_ms": -5})[0], 400)
