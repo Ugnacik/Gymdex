@@ -39,7 +39,8 @@ export function openRoutines(context, gym) {
   let view = "list";
   let busy = false;
   let changed = false;
-  const stopNameHold = bindReorderNameHold(content, document, (name, pointer) => reorderExercises(Number(name.dataset.reorderName), pointer));
+  // Holding a routine in the list, or an exercise name in a routine, lifts it in the order sheet.
+  const stopNameHold = bindReorderNameHold(content, document, (name, pointer) => (view === "list" ? reorderRoutines : reorderExercises)(Number(name.dataset.reorderName), pointer));
   dialog.addEventListener("close", () => {
     stopNameHold();
     dialog.remove();
@@ -56,9 +57,12 @@ export function openRoutines(context, gym) {
   };
 
   function renderList() {
+    const count = data.routines.length;
     return `<button type="button" class="secondary routine-new" data-new-routine>New routine</button>
-      ${data.routines.length ? `<div class="recent-list">${data.routines.map((routine) => `<button type="button" class="recent-card" data-open-routine="${routine.id}"><strong>${escapeHtml(routine.name)}</strong><span>${plural(routine.exercises.length, "exercise")}</span></button>`).join("")}</div>`
-        : `<p>No routines yet. A routine is a saved list of exercises and set counts to start a workout from.</p>`}`;
+      ${count ? `<div class="recent-list">${data.routines.map((routine) => `<button type="button" class="recent-card" data-open-routine="${routine.id}" data-reorder-name="${routine.id}"><strong>${escapeHtml(routine.name)}</strong><span>${plural(routine.exercises.length, "exercise")}</span></button>`).join("")}</div>`
+        : `<p>No routines yet. A routine is a saved list of exercises and set counts to start a workout from.</p>`}
+      ${count > 1 ? `<p class="muted routine-order-hint">The start screen lists them in this order. Hold a routine to drag it to a new place.</p>
+      <button type="button" class="secondary routine-reorder" data-reorder-routines>Reorder routines</button>` : ""}`;
   }
 
   function renderDetail(routine) {
@@ -120,10 +124,32 @@ export function openRoutines(context, gym) {
     });
   }
 
+  // Hold a routine (or tap Reorder routines) to arrange the Gym's Routines; the start screen
+  // shows them in the same order. Each drop saves, so reordering needs a connection.
+  function reorderRoutines(id = null, pointer = null) {
+    if (busy || view !== "list" || data.routines.length < 2) return;
+    openExerciseReorder(document, {
+      title: "Reorder routines", noun: "routine",
+      items: data.routines.map((routine) => ({ id: routine.id, name: routine.name, detail: plural(routine.exercises.length, "exercise") })),
+      escapeHtml,
+      lift: pointer && data.routines.some((routine) => routine.id === id) ? { id, ...pointer } : null,
+      onMove: async (moving, to) => {
+        await api(`/api/routines/${moving}`, { method: "PUT", body: JSON.stringify({ position: to + 1 }) });
+        const routines = [...data.routines];
+        routines.splice(to, 0, ...routines.splice(routines.findIndex((routine) => routine.id === moving), 1));
+        data.routines = routines;
+        changed = true;
+        render();
+      },
+      onClose: () => (id !== null && pointer ? find(`[data-open-routine="${id}"]`) : find("[data-reorder-routines]"))?.focus(),
+    });
+  }
+
+  // Keeps the Routine's place in the list; a new one goes last, as on the server.
   function replaceRoutine(saved) {
     const { skipped, ...routine } = saved;
-    data.routines = [...data.routines.filter((item) => item.id !== routine.id), routine]
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    const index = data.routines.findIndex((item) => item.id === routine.id);
+    data.routines = index < 0 ? [...data.routines, routine] : data.routines.map((item) => item.id === routine.id ? routine : item);
     changed = true;
     return routine;
   }
@@ -161,6 +187,7 @@ export function openRoutines(context, gym) {
     const open = hit("[data-open-routine]");
     if (open) { openId = Number(open.dataset.openRoutine); view = "detail"; render(); content.focus(); return; }
     if (hit("[data-routine-back]")) { view = "list"; render(); content.focus(); return; }
+    if (hit("[data-reorder-routines]")) return reorderRoutines();
     const routine = current();
     if (!routine) return;
     if (hit("[data-reorder-routine]")) return reorderExercises();

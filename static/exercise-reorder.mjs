@@ -109,10 +109,12 @@ const SWIPE_REMOVE_DISTANCE = 72;
 
 // onMove(id, zeroBasedPosition) owns persistence and is called once per drop or arrow move;
 // the list shows the new order at once and goes back if onMove fails, so Workouts (saved on
-// the phone first) and Routines (saved to the server) share it. Optional onRemove(id, removing)
+// the phone first) and Routines (saved to the server) share it. title and noun name what is
+// ordered when it is not a list of exercises, such as a Gym's Routines. Optional onRemove(id, removing)
 // confirms and removes; a left swipe past the threshold asks first. lift: {id, pointerId,
 // clientX, clientY} lifts that row under a pointer that is still down (a held name).
 export function openExerciseReorder(document, { items, onMove, onRemove, onClose, escapeHtml, lift = null,
+  title = 'Reorder exercises', noun = 'exercise',
   schedule = setTimeout, clear = clearTimeout, frame = null, cancelFrame = null, vibrate = null, reducedMotion = null }) {
   if (document.querySelector('#exercise-reorder')) return;
   const view = document.defaultView;
@@ -125,8 +127,8 @@ export function openExerciseReorder(document, { items, onMove, onRemove, onClose
   dialog.className = 'history-dialog reorder-dialog';
   dialog.setAttribute('aria-labelledby', 'reorder-title');
   const canRemove = typeof onRemove === 'function';
-  dialog.innerHTML = `<div class="sheet-header"><h2 id="reorder-title">Reorder exercises</h2><button type="button" class="text-button" id="close-reorder" autofocus>Done</button></div>
-    <p class="muted reorder-hint">Hold a name or drag ≡ to move it. Each drop saves.${canRemove ? ' Swipe left to remove.' : ''}<span class="visually-hidden"> With a keyboard or screen reader, use Move up and Move down${canRemove ? ', and the Remove button,' : ''} on each exercise.</span></p>
+  dialog.innerHTML = `<div class="sheet-header"><h2 id="reorder-title">${escapeHtml(title)}</h2><button type="button" class="text-button" id="close-reorder" autofocus>Done</button></div>
+    <p class="muted reorder-hint">Hold a name or drag ≡ to move it. Each drop saves.${canRemove ? ' Swipe left to remove.' : ''}<span class="visually-hidden"> With a keyboard or screen reader, use Move up and Move down${canRemove ? ', and the Remove button,' : ''} on each ${escapeHtml(noun)}.</span></p>
     <ol class="reorder-list" id="reorder-list"></ol><p id="reorder-status" role="status"></p>`;
   document.body.append(dialog);
   const list = dialog.querySelector('#reorder-list');

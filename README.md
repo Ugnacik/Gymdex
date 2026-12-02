@@ -98,7 +98,7 @@ and the existing routine's id and name.
 A routine is a saved plan for one gym: an ordered list of exercise
 configurations, each with a number of sets. It does not store weights, reps or
 notes. When a gym is selected on the start screen, its routines appear under
-**Routines** by name. One tap on a routine starts a workout at that gym with
+**Routines** in the order arranged on the Routines screen. One tap on a routine starts a workout at that gym with
 the routine's exercises, each with that many empty, not completed sets. Last
 workout values appear and can be copied in a tap, exactly as for added
 exercises. **Start workout** still starts an empty workout in one tap. Starting
@@ -109,7 +109,11 @@ gym brings them back.
 
 **Edit** beside Routines opens the Routines screen for the selected gym:
 
-- **New routine** asks for a name, then opens the empty routine.
+- **New routine** asks for a name, then opens the empty routine. New routines
+  go at the end of the gym's list.
+- To change the order of the gym's routines, hold a routine and drag, or use
+  **Reorder routines**. Each drop saves. Routines that existed before ordering
+  was added start in name order.
 - Select a routine to change it. **Add exercise** opens the same picker as a
   workout: Recent at this gym, the exercise catalog, and custom-exercise
   creation. Searching lists matching configurations saved at this gym (one tap

@@ -306,9 +306,11 @@ async function saveWorkoutRoutine(workout) {
     });
   } finally { state.savingRoutine = false; }
   if (!saved) return;
-  state.data.routines = [...(state.data.routines ?? []).filter(item => item.id !== saved.id),
-    { id: saved.id, gym_id: saved.gym_id, name: saved.name, exercise_count: saved.exercises.length }]
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  // A replaced routine keeps its place; a new one goes after its Gym's others, as on the server.
+  const routines = state.data.routines ?? [];
+  const listed = { id: saved.id, gym_id: saved.gym_id, name: saved.name, exercise_count: saved.exercises.length };
+  const index = routines.findIndex(item => item.id === saved.id);
+  state.data.routines = index < 0 ? [...routines, listed] : routines.map(item => item.id === saved.id ? listed : item);
   if (!state.data.active_workout) renderStart();
   const skippedNote = saved.skipped ? ` ${saved.skipped} archived exercise${saved.skipped === 1 ? "" : "s"} skipped.` : "";
   showToast(`Routine ${saved.name} ${saved.replaced ? "replaced" : "saved"} with ${saved.exercises.length} exercise${saved.exercises.length === 1 ? "" : "s"}.${skippedNote}`);
