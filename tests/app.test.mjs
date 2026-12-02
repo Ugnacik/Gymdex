@@ -2863,9 +2863,9 @@ test('the Routines screen edits a routine\'s exercises, set counts and order', a
   assert.match(dialog.innerHTML, /Routines at Home/);
   assert.equal(nodes['#routines-message'].textContent, '');
   assert.match(content.innerHTML, /data-new-routine>New routine<\/button>/);
-  assert.match(content.innerHTML, /data-open-routine="4" data-reorder-name="4"><strong>Push<\/strong><span>2 exercises<\/span>/);
-  // One routine has no order to change.
-  assert.doesNotMatch(content.innerHTML, /data-reorder-routines/);
+  assert.match(content.innerHTML, /data-open-routine="4"><strong>Push<\/strong><span>2 exercises<\/span>/);
+  // One routine has no order to change, and holding it must not swallow the tap that opens it.
+  assert.doesNotMatch(content.innerHTML, /data-reorder-routines|data-reorder-name/);
 
   await click('[data-open-routine]', { openRoutine: '4' });
   let html = content.innerHTML;

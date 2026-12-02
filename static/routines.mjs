@@ -59,7 +59,7 @@ export function openRoutines(context, gym) {
   function renderList() {
     const count = data.routines.length;
     return `<button type="button" class="secondary routine-new" data-new-routine>New routine</button>
-      ${count ? `<div class="recent-list">${data.routines.map((routine) => `<button type="button" class="recent-card" data-open-routine="${routine.id}" data-reorder-name="${routine.id}"><strong>${escapeHtml(routine.name)}</strong><span>${plural(routine.exercises.length, "exercise")}</span></button>`).join("")}</div>`
+      ${count ? `<div class="recent-list">${data.routines.map((routine) => `<button type="button" class="recent-card" data-open-routine="${routine.id}"${count > 1 ? ` data-reorder-name="${routine.id}"` : ""}><strong>${escapeHtml(routine.name)}</strong><span>${plural(routine.exercises.length, "exercise")}</span></button>`).join("")}</div>`
         : `<p>No routines yet. A routine is a saved list of exercises and set counts to start a workout from.</p>`}
       ${count > 1 ? `<p class="muted routine-order-hint">The start screen lists them in this order. Hold a routine to drag it to a new place.</p>
       <button type="button" class="secondary routine-reorder" data-reorder-routines>Reorder routines</button>` : ""}`;
