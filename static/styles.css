@@ -1469,7 +1469,8 @@ textarea {
 
 /* ---------- Routines ---------- */
 
-.routine-new, .routine-add { width: 100%; margin: 8px 0 16px; }
+.routine-new, .routine-add, .routine-reorder { width: 100%; margin: 8px 0 16px; }
+.routine-order-hint { margin: 12px 0 0; font-size: 0.84rem; }
 .routines-dialog [data-routine-back] { min-height: 44px; margin-left: -12px; padding: 0 12px; }
 .routine-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 8px 0 12px; }
 .routine-heading h3 { min-width: 0; margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.035em; overflow-wrap: anywhere; }

@@ -2793,14 +2793,14 @@ test('history saves a completed workout as a routine named in the in-app sheet',
   assert.deepEqual(bareAsked, ['Home']);
 });
 
-test('a routine saved from history takes its place by name on the start screen, as after a reload', async () => {
+test('a routine saved from history goes after its gym\'s others on the start screen, as after a reload', async () => {
   const app = await harness(storage(), { ...startData([home]), routines: [{ id: 3, gym_id: 1, name: 'Pull', exercise_count: 2 }] });
   const saved = { id: 9, gym_id: 1, name: 'legs', skipped: 0, exercises: [{ id: 1 }] };
   const { click } = await openHistoryDetail(app, completedDetail(), { 'POST /api/history/22/routine': saved });
   app.env.askText = async (question, options) => options.submit('legs');
   await click('[data-save-routine]', { saveRoutine: '22' });
   const order = [...app.nodes['#app'].innerHTML.matchAll(/data-start-routine="(\d+)"/g)].map((match) => match[1]);
-  assert.deepEqual(order, ['9', '3'], 'sorted by name ignoring case, like bootstrap');
+  assert.deepEqual(order, ['3', '9'], 'appended, like bootstrap orders new routines');
 });
 
 test('history offers Save as routine during a workout but not at an archived gym', async () => {
@@ -2864,6 +2864,8 @@ test('the Routines screen edits a routine\'s exercises, set counts and order', a
   assert.equal(nodes['#routines-message'].textContent, '');
   assert.match(content.innerHTML, /data-new-routine>New routine<\/button>/);
   assert.match(content.innerHTML, /data-open-routine="4"><strong>Push<\/strong><span>2 exercises<\/span>/);
+  // One routine has no order to change, and holding it must not swallow the tap that opens it.
+  assert.doesNotMatch(content.innerHTML, /data-reorder-routines|data-reorder-name/);
 
   await click('[data-open-routine]', { openRoutine: '4' });
   let html = content.innerHTML;

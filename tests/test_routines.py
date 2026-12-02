@@ -138,7 +138,7 @@ class RoutineTests(unittest.TestCase):
         db.initialize(self.connection)
         db.initialize(self.connection)
 
-        self.assertEqual(self.connection.execute('PRAGMA user_version').fetchone()[0], 12)
+        self.assertEqual(self.connection.execute('PRAGMA user_version').fetchone()[0], 13)
         self.assertEqual(db.routines_for_gym(self.connection, self.home['id'])['routines'], [])
         self.assertEqual(db.workout_history(self.connection)['workouts'][0]['id'], workout['id'])
 
@@ -158,13 +158,61 @@ class RoutineTests(unittest.TestCase):
 
     # Creating and editing
 
-    def test_a_routine_is_created_empty_for_a_gym_and_listed_by_name(self):
+    def test_a_routine_is_created_empty_for_a_gym_and_listed_after_the_others(self):
         db.create_routine(self.connection, self.home['id'], '  Pull   day ')
         created = db.create_routine(self.connection, self.home['id'], 'Legs')
         db.create_routine(self.connection, self.other['id'], 'Elsewhere')
         self.assertEqual((created['gym_id'], created['name'], created['exercises']), (self.home['id'], 'Legs', []))
         routines = db.routines_for_gym(self.connection, self.home['id'])['routines']
-        self.assertEqual([routine['name'] for routine in routines], ['Legs', 'Pull day'])
+        self.assertEqual([routine['name'] for routine in routines], ['Pull day', 'Legs'])
+
+    # Order
+
+    def names(self, gym=None):
+        return [item['name'] for item in db.routines_for_gym(self.connection, (gym or self.home)['id'])['routines']]
+
+    def test_version_twelve_routines_keep_their_name_order_per_gym(self):
+        for gym, name in ((self.home, 'Push'), (self.other, 'Zed'), (self.home, 'arms'), (self.other, 'Alpha'), (self.home, 'Legs')):
+            db.create_routine(self.connection, gym['id'], name)
+        self.connection.execute('ALTER TABLE routines DROP COLUMN position')
+        self.connection.execute('PRAGMA user_version = 12')
+        self.connection.commit()
+
+        db.initialize(self.connection)
+        db.initialize(self.connection)
+
+        self.assertEqual(self.names(), ['arms', 'Legs', 'Push'])
+        self.assertEqual(self.names(self.other), ['Alpha', 'Zed'])
+        # A routine created afterwards goes last, not in name order.
+        db.create_routine(self.connection, self.home['id'], 'Back')
+        self.assertEqual(self.names(), ['arms', 'Legs', 'Push', 'Back'])
+
+    def test_moving_a_routine_reorders_only_its_gym_and_persists(self):
+        push, pull, legs = (db.create_routine(self.connection, self.home['id'], name) for name in ('Push', 'Pull', 'Legs'))
+        db.create_routine(self.connection, self.other['id'], 'Elsewhere')
+        db.create_routine(self.connection, self.other['id'], 'Later')
+        moved = db.update_routine(self.connection, legs['id'], {'position': 1})
+        self.assertEqual((moved['id'], moved['name']), (legs['id'], 'Legs'))
+        self.assertEqual(self.names(), ['Legs', 'Push', 'Pull'])
+        db.update_routine(self.connection, legs['id'], {'position': 3})
+        self.assertEqual(self.names(), ['Push', 'Pull', 'Legs'])
+        self.assertEqual(self.names(self.other), ['Elsewhere', 'Later'])
+        # A gap left by a delete does not matter, and the start screen follows the same order.
+        db.delete_routine(self.connection, push['id'])
+        db.update_routine(self.connection, legs['id'], {'position': 1})
+        self.assertEqual(self.names(), ['Legs', 'Pull'])
+        self.assertEqual([item['name'] for item in db.bootstrap(self.connection)['routines']],
+                         ['Legs', 'Pull', 'Elsewhere', 'Later'])
+        db.create_routine(self.connection, self.home['id'], 'New')
+        self.assertEqual(self.names(), ['Legs', 'Pull', 'New'])
+
+    def test_a_move_outside_the_gyms_routines_is_refused_and_changes_nothing(self):
+        first = db.create_routine(self.connection, self.home['id'], 'First')
+        db.create_routine(self.connection, self.home['id'], 'Second')
+        for position in (0, 3, '1', 1.0, None, True):
+            with self.subTest(position=position), self.assertRaises(ValueError):
+                db.update_routine(self.connection, first['id'], {'position': position, 'name': 'Renamed'})
+        self.assertEqual(self.names(), ['First', 'Second'])
 
     def test_routine_names_are_required_short_and_unique_per_gym_ignoring_case(self):
         db.create_routine(self.connection, self.home['id'], 'Push')
@@ -425,6 +473,9 @@ class RoutineTests(unittest.TestCase):
         self.assertEqual((status, updated['name'], self.summary(updated)), (200, 'Core A', [('Plank', '', 3)]))
         self.assertEqual(self.request('PUT', path, {'exercises': [{'profile_id': 1, 'set_count': 0}]})[0], 400)
         self.assertEqual(self.request('PUT', '/api/routines/9999', {'name': 'X'})[0], 404)
+        self.assertEqual(self.request('PUT', path, {'position': 1})[0], 200)
+        self.assertEqual(self.request('PUT', path, {'position': 3})[0], 400)
+        self.assertEqual(self.names(), ['Core A', 'Monday'])
 
         status, started = self.request('POST', f'{path}/start')
         self.assertEqual((status, started['gym_id'], started['skipped']), (201, self.home['id'], 0))

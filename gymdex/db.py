@@ -384,6 +384,18 @@ def migrate(connection: sqlite3.Connection) -> None:
                 PRIMARY KEY (route, request_id)
             )""")
             connection.execute("PRAGMA user_version = 12")
+    if version < 13:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            # Each Gym's Routines keep the order the user arranged (1..n per Gym; deleting
+            # one may leave a gap). Existing ones start in the name order they were shown in.
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(routines)")}
+            if "position" not in columns:
+                connection.execute("ALTER TABLE routines ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+            connection.execute("""UPDATE routines SET position = (
+                SELECT COUNT(*) FROM routines other WHERE other.gym_id = routines.gym_id
+                AND (other.name < routines.name OR (other.name = routines.name AND other.id <= routines.id)))""")
+            connection.execute("PRAGMA user_version = 13")
 
 
 # A phone's queue can wait offline for days; answers older than this are no longer retried.
@@ -433,7 +445,7 @@ def bootstrap(connection: sqlite3.Connection) -> dict[str, Any]:
         """SELECT r.id, r.gym_id, r.name,
                   (SELECT COUNT(*) FROM routine_exercises WHERE routine_id = r.id) AS exercise_count
            FROM routines r JOIN gyms g ON g.id = r.gym_id
-           WHERE g.archived_at IS NULL ORDER BY g.name, r.name, r.id"""
+           WHERE g.archived_at IS NULL ORDER BY g.name, r.position, r.id"""
     ))
     return {
         "gyms": gyms,
@@ -1049,7 +1061,7 @@ def _routine_rows(connection: sqlite3.Connection, gym_id: int,
                   routine_id: int | None = None) -> list[dict[str, Any]]:
     routines = rows(connection.execute(
         """SELECT id, gym_id, name FROM routines
-           WHERE gym_id = ? AND (? IS NULL OR id = ?) ORDER BY name, id""",
+           WHERE gym_id = ? AND (? IS NULL OR id = ?) ORDER BY position, id""",
         (gym_id, routine_id, routine_id),
     ))
     for routine in routines:
@@ -1098,6 +1110,15 @@ def _require_routine(connection: sqlite3.Connection, routine_id: int) -> sqlite3
     return routine
 
 
+def _insert_routine(connection: sqlite3.Connection, gym_id: int, name: str) -> int:
+    """A new Routine goes after the Gym's others; the caller owns the transaction."""
+    return connection.execute(
+        """INSERT INTO routines(gym_id, name, position)
+           VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM routines WHERE gym_id = ?))""",
+        (gym_id, name, gym_id),
+    ).lastrowid
+
+
 def routines_for_gym(connection: sqlite3.Connection, gym_id: int) -> dict[str, Any]:
     """A Gym's Routines. Exercises are added through the picker's catalog_for_gym."""
     _require_gym(connection, gym_id)
@@ -1144,9 +1165,7 @@ def create_routine(connection: sqlite3.Connection, gym_id: int, name: object,
         _require_gym(connection, gym_id)
         _require_free_routine_name(connection, gym_id, clean_name)
         clean = _clean_routine_exercises(connection, gym_id, [] if exercises is None else exercises)
-        routine_id = connection.execute(
-            "INSERT INTO routines(gym_id, name) VALUES (?, ?)", (gym_id, clean_name),
-        ).lastrowid
+        routine_id = _insert_routine(connection, gym_id, clean_name)
         _replace_routine_exercises(connection, routine_id, clean)
         return _describe_routine(connection, routine_id)
 
@@ -1192,16 +1211,15 @@ def save_workout_as_routine(connection: sqlite3.Connection, workout_id: int,
         ).fetchall()
         kept = [(entry["gym_profile_id"], min(max(entry["completed_sets"], 1), ROUTINE_MAX_SETS))
                 for entry in entries if not entry["archived"]]
-        routine_id = existing["id"] if existing else connection.execute(
-            "INSERT INTO routines(gym_id, name) VALUES (?, ?)", (source["gym_id"], clean_name),
-        ).lastrowid
+        routine_id = existing["id"] if existing else _insert_routine(connection, source["gym_id"], clean_name)
         _replace_routine_exercises(connection, routine_id, kept)
         return {**_describe_routine(connection, routine_id), "skipped": len(entries) - len(kept),
                 "replaced": bool(existing)}
 
 
 def update_routine(connection: sqlite3.Connection, routine_id: int, payload: dict) -> dict[str, Any]:
-    """Rename a Routine and/or replace its ordered exercises and set counts."""
+    """Rename a Routine, replace its ordered exercises and set counts, and/or move it to a
+    1-based position among its Gym's Routines."""
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         routine = _require_routine(connection, routine_id)
@@ -1212,6 +1230,16 @@ def update_routine(connection: sqlite3.Connection, routine_id: int, payload: dic
         if "exercises" in payload:
             clean = _clean_routine_exercises(connection, routine["gym_id"], payload["exercises"])
             _replace_routine_exercises(connection, routine_id, clean)
+        if "position" in payload:
+            position = payload["position"]
+            ids = [row["id"] for row in connection.execute(
+                "SELECT id FROM routines WHERE gym_id = ? ORDER BY position, id", (routine["gym_id"],),
+            )]
+            if type(position) is not int or not 1 <= position <= len(ids):
+                raise ValueError(f"Position must be a whole number from 1 to {len(ids)}.")
+            ids.remove(routine_id)
+            ids.insert(position - 1, routine_id)
+            renumber_positions(connection, "routines", routine["gym_id"], ids)
         return _describe_routine(connection, routine_id)
 
 
@@ -1728,7 +1756,7 @@ def require_active_exercise(connection: sqlite3.Connection, exercise_id: int) ->
 
 
 # Tables whose rows are numbered 1..n by position within a parent row.
-POSITIONED_TABLES = {"workout_exercises": "workout_id", "workout_sets": "workout_exercise_id"}
+POSITIONED_TABLES = {"workout_exercises": "workout_id", "workout_sets": "workout_exercise_id", "routines": "gym_id"}
 
 
 def renumber_positions(
