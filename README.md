@@ -350,8 +350,10 @@ Notifications need the `cryptography` Python package (`python3-cryptography`
 on Debian and Raspberry Pi OS). Without it Gymdex runs as before and Settings
 says the server cannot send notifications. On first start the server creates
 its VAPID key at `vapid-private-key.pem` beside the database (readable only by
-its owner, never in git); set `GYMDEX_VAPID_PATH` to keep it elsewhere. Keep the
-file: a new key ends every phone's subscription, and each phone then has to turn
+its owner, never in git); set `GYMDEX_VAPID_PATH` to keep it elsewhere. The
+VAPID subject defaults to the project's GitHub URL; override with
+`GYMDEX_VAPID_SUBJECT` (a `mailto:` or `https:` URL). Keep the key file: a new
+key ends every phone's subscription, and each phone then has to turn
 notifications off and on again.
 
 ## Log sets
@@ -673,6 +675,7 @@ The browser behavior, workout editing, and cache regression tests use Node.js
 node tests/app.test.mjs
 node tests/mobile.test.mjs
 node tests/workout-editor.test.mjs
+node tests/outbox.test.mjs
 node tests/rest-timer.test.mjs
 node tests/notifications.test.mjs
 node tests/keyboard.test.mjs
@@ -937,3 +940,9 @@ copies those details into the workout record so old workouts do not change when
 the gym configuration is edited later. Edit manufacturer / machine on the active workout
 updates that copy and the configuration it refers to. A routine refers to a gym's configurations
 and stores only their order and set counts.
+
+## Architecture
+
+A short overview of the process, database, client, and deploy layout is in
+[docs/architecture.md](docs/architecture.md). Product decisions live in
+[docs/adr/](docs/adr/). Domain terms are in [CONTEXT.md](CONTEXT.md).
