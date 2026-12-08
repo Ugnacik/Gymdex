@@ -12,9 +12,12 @@ test('record values by kind of set, leaving out warm-ups, incomplete sets and em
   assert.deepEqual(recordValues({ ...done, weight: null, result: 15 }, 'repetitions'), { reps: 15 });
   assert.deepEqual(recordValues({ ...done, weight: 0, result: 15 }, 'repetitions'), { reps: 15 });
   assert.deepEqual(recordValues({ ...done, weight: 10, result: 60 }, 'duration'), { duration: 60 });
+  assert.equal(recordValues({ ...done, set_type: 'drop', weight: 80, result: 5 }, 'repetitions').weight, 80);
+  assert.equal(recordValues({ ...done, set_type: 'myo', weight: 80, result: 5 }, 'repetitions').weight, 80);
   assert.deepEqual(recordValues({ ...done, set_type: 'warmup', weight: 200, result: 5 }, 'repetitions'), {});
   assert.deepEqual(recordValues({ ...done, completed: false, weight: 200, result: 5 }, 'repetitions'), {});
   assert.deepEqual(recordValues({ ...done, weight: 200, result: null }, 'repetitions'), {});
+  assert.deepEqual(recordValues({ ...done, weight: 200, result: 0 }, 'repetitions'), {});
 });
 
 test('only the workout\'s best set per type that beats earlier bests is a record; ties are not', () => {

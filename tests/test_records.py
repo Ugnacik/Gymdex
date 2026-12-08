@@ -18,8 +18,10 @@ class RecordRulesTests(unittest.TestCase):
         self.assertEqual(records.record_values({**done, 'weight': None, 'result': 15}, 'repetitions'), {'reps': 15})
         self.assertEqual(records.record_values({**done, 'weight': 0, 'result': 15}, 'repetitions'), {'reps': 15})
         self.assertEqual(records.record_values({**done, 'weight': 10, 'result': 60}, 'duration'), {'duration': 60})
+        self.assertEqual(records.record_values({**done, 'set_type': 'drop', 'weight': 80, 'result': 5}, 'repetitions')['weight'], 80)
+        self.assertEqual(records.record_values({**done, 'set_type': 'myo', 'weight': 80, 'result': 5}, 'repetitions')['weight'], 80)
         for skipped in ({**done, 'set_type': 'warmup', 'weight': 200, 'result': 5}, {**done, 'completed': 0, 'weight': 200, 'result': 5},
-                        {**done, 'weight': 200, 'result': None}):
+                        {**done, 'weight': 200, 'result': None}, {**done, 'weight': 200, 'result': 0}):
             self.assertEqual(records.record_values(skipped, 'repetitions'), {})
 
     def test_only_the_workouts_best_set_beating_history_is_marked_and_ties_do_not_count(self):
@@ -107,6 +109,15 @@ class RecordQueryTests(unittest.TestCase):
         self.assertEqual([item['type'] for item in live['records']], ['weight', 'e1rm', 'volume'])
         db.update_set(self.connection, live['sets'][0]['id'], {'weight': 102.5, 'result': 5, 'completed': False})
         self.assertEqual(db.bootstrap(self.connection)['workout_exercises'][0]['records'], [], 'uncompleting removes it')
+
+    def test_unloaded_most_reps_and_drop_sets_count_while_warmups_do_not(self):
+        self.workout(self.press, 'Barbell', [dict(weight=0, result=12)])
+        drop, _ = self.workout(self.press, 'Barbell', [dict(weight=0, result=15, set_type='drop')])
+        self.assertEqual(self.history_records(drop), (1, [('reps', 15.0, 12.0)]))
+        warmup, _ = self.workout(self.press, 'Barbell', [dict(weight=0, result=20, set_type='warmup')])
+        self.assertEqual(self.history_records(warmup), (0, []))
+        myo, _ = self.workout(self.press, 'Barbell', [dict(weight=0, result=16, set_type='myo')])
+        self.assertEqual(self.history_records(myo), (1, [('reps', 16.0, 15.0)]))
 
 
 if __name__ == '__main__':

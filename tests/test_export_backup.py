@@ -52,6 +52,37 @@ class ExportAndBackupTests(unittest.TestCase):
         self.assertEqual(exported[2]["set_position"], "2")
         self.assertEqual(exported[2]["completed"], "0")
 
+    def test_export_neutralizes_every_formula_prefix_and_includes_the_active_workout(self):
+        plus = db.create_gym(self.connection, "+Plus Gym")
+        at_sign = db.create_gym(self.connection, "@Cmd Gym")
+        dashed = db.create_gym(self.connection, "-Dash Gym")
+        spaced = db.create_gym(self.connection, "=Still a formula")
+        variation = next(item for item in db.catalog_for_gym(self.connection, plus["id"])["catalog"]
+                         if item["exercise_name"] == "Bench Press" and item["variation_name"] == "Standard")
+        for gym, label in ((plus, "+rack"), (at_sign, "@cell"), (dashed, "-1"), (spaced, "=SUM(A1)")):
+            workout = db.start_workout(self.connection, gym["id"])
+            entry = db.add_workout_exercise(
+                self.connection, workout["id"], variation["id"], "Barbell", "", label,
+            )
+            db.set_workout_note(self.connection, workout["id"], "+note")
+            db.set_workout_exercise_note(self.connection, entry["id"], "@note")
+            if gym is spaced:
+                self.connection.execute(
+                    "UPDATE workout_exercises SET label_snapshot = ' =SUM(A1)' WHERE id = ?",
+                    (entry["id"],),
+                )
+                self.connection.commit()
+            else:
+                db.complete_workout(self.connection, workout["id"])
+        rows = {row["gym"]: row for row in csv.DictReader(StringIO(workout_csv(self.connection)))}
+        self.assertEqual(rows["'+Plus Gym"]["machine_label"], "'+rack")
+        self.assertEqual(rows["'@Cmd Gym"]["machine_label"], "'@cell")
+        self.assertEqual(rows["'-Dash Gym"]["machine_label"], "'-1")
+        self.assertEqual(rows["'=Still a formula"]["machine_label"], "' =SUM(A1)")
+        self.assertEqual(rows["'+Plus Gym"]["workout_note"], "'+note")
+        self.assertEqual(rows["'+Plus Gym"]["exercise_note"], "'@note")
+        self.assertEqual(rows["'=Still a formula"]["completed_at_utc"], "")
+
     def test_backup_and_restore_round_trip_and_validate_source(self):
         db.create_gym(self.connection, "Home")
         backup = Path(self.directory.name) / "snapshots" / "backup.sqlite3"

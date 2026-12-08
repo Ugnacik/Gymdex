@@ -223,6 +223,20 @@ class RoutineTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             db.create_routine(self.connection, 9999, 'Push')
 
+    def test_an_empty_completed_workout_saves_as_an_empty_routine_and_an_empty_routine_starts_empty(self):
+        empty = db.start_workout(self.connection, self.home['id'])
+        db.complete_workout(self.connection, empty['id'])
+        saved = db.save_workout_as_routine(self.connection, empty['id'], 'Rest day')
+        self.assertEqual((saved['exercises'], saved['skipped']), ([], 0))
+        started = db.start_routine(self.connection, saved['id'])
+        self.assertEqual(started['gym_id'], self.home['id'])
+        self.assertEqual(db.bootstrap(self.connection)['workout_exercises'], [])
+        db.cancel_workout(self.connection, started['id'])
+        created = db.create_routine(self.connection, self.other['id'], 'Blank')
+        from_blank = db.start_routine(self.connection, created['id'])
+        self.assertEqual(from_blank['gym_id'], self.other['id'])
+        self.assertEqual(db.bootstrap(self.connection)['workout_exercises'], [])
+
     def test_saving_a_workout_as_a_routine_keeps_configurations_in_order_with_completed_set_counts(self):
         workout, _, _ = self.completed_workout()
         routine = db.save_workout_as_routine(self.connection, workout['id'], 'Monday')
