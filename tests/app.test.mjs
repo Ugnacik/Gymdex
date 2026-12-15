@@ -1792,6 +1792,7 @@ function clickIn(app, selector, dataset) {
 async function openExerciseMenu(app, entryId) {
   const opened = pickerSheet(app);
   opened.sheetNodes['[data-record-sides]'] = node();
+  opened.sheetNodes['#weight-step'] = node();
   await clickIn(app, '[data-exercise-more]', { exerciseMore: String(entryId) });
   const html = app.nodes['#picker']?.innerHTML ?? '';
   const choose = (attribute, dataset) => opened.sheet.events.click({ target: {

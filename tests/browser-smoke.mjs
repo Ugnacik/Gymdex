@@ -367,6 +367,23 @@ try {
   await page.locator('#rest-enabled').uncheck();
   check('Disabling rest hides timer controls', !await page.locator('#rest-controls').isVisible());
   const set = page.locator('.set-form').first();
+  const setStep = async value => {
+    await page.locator('[data-exercise-more]').first().click();
+    await page.locator('#weight-step').selectOption(value);
+    await page.locator('#close-picker').click();
+  };
+  check('Weight buttons start off', !await page.locator('[data-weight-delta]').count());
+  await setStep('2.5');
+  await set.locator('[name=weight]').fill('40,5');
+  await set.locator('[data-weight-delta="2.5"]').tap();
+  check('Weight buttons adjust decimal commas without completing the Set',
+    await set.locator('[name=weight]').inputValue() === '43' && !await set.locator('[name=completed]').isChecked()
+    && await set.locator('[name=result]').inputValue() === '');
+  await set.locator('[data-weight-delta="-2.5"]').tap();
+  check('Decreasing reverses the adjustment', await set.locator('[name=weight]').inputValue() === '40.5');
+  await setStep('0');
+  check('Turning buttons off keeps the draft', !await page.locator('[data-weight-delta]').count()
+    && await set.locator('[name=weight]').inputValue() === '40.5');
   await set.locator('[name=weight]').fill('42.5');
   await set.locator('[name=result]').fill('8');
   await set.locator('[name=completed]').check();
@@ -859,6 +876,22 @@ try {
   check('Last workout shows the Effort', (await page.locator('.set-form').first().locator('.previous-set').innerText()) === 'Last workout: 45.5 kg × 8 reps · Failure');
   check('Last workout is one line', await page.locator('.set-form').first().locator('.previous-set').evaluate(line => line.getBoundingClientRect().height <= 44));
   check('A repeated Workout starts without Effort', await effortButton(page.locator('.set-form').first()).innerText() === 'RIR');
+  await setStep('1.25');
+  await page.reload();
+  await page.locator('#open-history').click();
+  await page.locator(`[data-history-id="${historyWorkoutId}"]`).click();
+  await historySet.locator('[data-edit-set]').click();
+  await historySet.locator('[data-weight-delta="-1.25"]').tap();
+  check('History uses the saved increment after reload', await historySet.locator('[name=weight]').inputValue() === '44.25');
+  await historySet.locator('[data-cancel-edit]').click();
+  await page.locator('#close-history').click();
+  check('Cancelling a Weight adjustment leaves History intact',
+    (await read(`/api/history/${historyWorkoutId}`)).workout_exercises[0].sets[0].weight === 45.5);
+  await set.locator('[data-weight-delta="1.25"]').tap();
+  check('An empty Set adjusts Last workout Weight only', await set.locator('[name=weight]').inputValue() === '46.75'
+    && await set.locator('[name=result]').inputValue() === '' && !await set.locator('[name=completed]').isChecked());
+  await set.locator('[name=weight]').fill('');
+  await setStep('0');
   await page.locator('.set-form').first().locator('.previous-set').click();
   check('Fill from Last workout copies only weight and result', await eventually(async () => (await read('/api/bootstrap')).workout_exercises[0].sets[0].result === 8)
     && await setEffortOf(0) === null);

@@ -1,4 +1,4 @@
-import { DraftStore, effortsFor, effortText, setLabels, setPayload, SET_TYPES, setTypeText, SIDES, sideText, WEIGHT_PATTERN } from "./drafts.mjs";
+import { DraftStore, effortsFor, effortText, setLabels, parseWeight, setPayload, SET_TYPES, setTypeText, SIDES, sideText, WEIGHT_PATTERN } from "./drafts.mjs";
 import { NOTE_MAX_LENGTH, WorkoutEditor } from "./workout-editor.mjs";
 import { DEFAULT_REST_DURATION_SECONDS, RestTimer } from "./rest-timer.mjs";
 import { askTextInPage, chooseInPage, confirmInPage } from "./confirm-sheet.mjs";
@@ -677,6 +677,42 @@ function trackingHint(entry) {
   return `${entry.tracking_type === "duration" ? "Duration in seconds" : "Repetitions"}. ${entry.assisted ? "Assist kg is the counterweight and is optional." : "Weight is optional."}`;
 }
 
+// Use the same configuration details as Last workout, including for exercises added offline.
+const weightSteps = [0.5, 1, 1.25, 2, 2.5, 5, 10];
+function weightStepKey(entry, gymId = state.data.active_workout.gym_id) {
+  return "gymdex:weight-step:v1:" + JSON.stringify([gymId, entry.variation_id, entry.equipment,
+    entry.manufacturer || "", entry.label || ""]);
+}
+
+function weightStep(entry, gymId) {
+  try {
+    const step = Number(window.localStorage.getItem(weightStepKey(entry, gymId)));
+    return weightSteps.includes(step) ? step : 0;
+  } catch { return 0; }
+}
+
+function weightButtons(step, name) {
+  if (!step) return "";
+  return `<span class="weight-buttons">
+    <button type="button" data-weight-delta="${-step}" aria-label="Decrease ${escapeHtml(name)} by ${step} kg">−${step}</button>
+    <button type="button" data-weight-delta="${step}" aria-label="Increase ${escapeHtml(name)} by ${step} kg">+${step}</button>
+  </span>`;
+}
+
+function adjustWeight(button) {
+  const form = button.form;
+  const input = form.elements.weight;
+  const current = parseWeight(input.value);
+  const previous = Number(form.querySelector(".fill-previous")?.dataset.previousWeight || 0);
+  const base = current ?? Math.abs(previous);
+  if (!Number.isFinite(base)) return input.reportValidity();
+  const next = Number((base + Number(button.dataset.weightDelta)).toFixed(10));
+  if (next < 0 || next > 100000) return;
+  if (current === null && previous < 0) markAssisted(form);
+  input.value = String(next);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 // The ⋯ sheet holds what a Workout Exercise needs now and then, so the card keeps to the sets.
 function openExerciseMenu(entryId) {
   const entry = state.data.workout_exercises.find((item) => item.id === outbox.resolve(entryId));
@@ -684,6 +720,7 @@ function openExerciseMenu(entryId) {
   const name = escapeHtml(exerciseDisplayName(entry));
   const count = state.data.workout_exercises.length;
   const noteStatus = state.editor.noteStatus(`exercise:${entry.id}`);
+  const step = weightStep(entry);
   const hasNote = Boolean(noteStatus?.note || noteStatus?.dirty);
   openSheet(`
     <div class="sheet-handle" aria-hidden="true"></div>
@@ -691,6 +728,12 @@ function openExerciseMenu(entryId) {
     <p class="set-hint exercise-menu-hint">${escapeHtml(trackingHint(entry))}</p>
     <label class="sides-option"><span>Record sides<small>Tag each set R or L</small></span>
       <span class="rest-switch"><input type="checkbox" role="switch" data-record-sides="${entry.id}" aria-label="Record sides for ${name}" ${recordsSides(entry) ? "checked" : ""} ${entry.sets.length ? "" : "disabled"} /></span></label>
+    <label class="sides-option weight-option"><span>Weight buttons<small>For this setup on this phone</small></span>
+      <select aria-label="Weight buttons" id="weight-step">
+        <option value="0">Off</option>
+        ${weightSteps.map(value => `<option value="${value}" ${value === step ? "selected" : ""}>±${value} kg</option>`).join("")}
+      </select>
+    </label>
     <div class="exercise-menu">
       ${entry.variation_id ? `<button type="button" class="exercise-menu-item" data-active-progress="${entry.variation_id}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}
       <button type="button" class="exercise-menu-item" data-replace-exercise="${entry.id}" aria-label="Replace ${name}">Replace exercise</button>
@@ -702,6 +745,22 @@ function openExerciseMenu(entryId) {
   const back = `[data-exercise-more="${entry.id}"]`;
   sheet.querySelector("#close-picker").addEventListener("click", () => closePicker(back));
   sheet.querySelector("[data-record-sides]").addEventListener("change", (event) => recordSides(event.currentTarget));
+  sheet.querySelector("#weight-step").addEventListener("change", (event) => {
+    const select = event.currentTarget;
+    const key = weightStepKey(entry);
+    try {
+      if (select.value === "0") window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, select.value);
+    } catch {
+      select.value = String(weightStep(entry));
+      return showToast("Weight buttons could not be saved on this phone.");
+    }
+    for (const item of state.data.workout_exercises) {
+      if (weightStepKey(item) !== key) continue;
+      const list = document.querySelector(`.workout-exercise[data-entry-id="${item.id}"] .sets-list`);
+      if (list) renderSets(item, list);
+    }
+  });
   // Every other choice closes the sheet first; the card's ⋯ button gets focus back.
   sheet.addEventListener("click", (event) => {
     const action = event.target.closest?.("[data-active-progress], [data-replace-exercise], [data-reorder-exercises], [data-add-note], [data-remove-exercise]");
@@ -965,6 +1024,7 @@ function renderHistoryDetail(data, canRepeat) {
                   <label>${assisted ? "Assist kg" : "kg"} <input name="weight" type="text" inputmode="decimal" pattern="${WEIGHT_PATTERN}" autocomplete="off" title="A number such as 62.5 or 62,5" value="${set.weight === null ? "" : Math.abs(set.weight)}" /></label>
                   <label>${entry.tracking_type === "duration" ? "Seconds" : "Reps"} <input name="result" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${set.result ?? ""}" ${set.completed ? "required" : ""} /></label>
                 </div>
+                ${weightButtons(weightStep(entry, workout.gym_id), assisted ? "assistance" : "weight")}
                 ${renderEffortOptions(entry, set)}
                 ${renderSetTypeOptions(set)}
                 ${renderSideOptions(set)}
@@ -1105,6 +1165,8 @@ function openHistory(initialWorkoutId = null) {
   }
   detail.addEventListener("click", async (event) => {
     const target = event.target;
+    const adjustment = target.closest("[data-weight-delta]");
+    if (adjustment) return adjustWeight(adjustment);
     const repeat = target.closest("[data-repeat-workout]");
     if (repeat) {
       if (startBlocked()) return;
@@ -2549,6 +2611,7 @@ function renderSet(entry, set, index) {
         <label class="set-complete">Done <input name="completed" type="checkbox" aria-label="Mark ${escapeHtml(name)} completed and save" ${set.completed ? "checked" : ""} /></label>
       </div>
       <div class="set-actions">
+        ${weightButtons(weightStep(entry), name + (assisted ? " assistance" : " weight"))}
         <span class="set-record" data-set-record hidden></span>
         <span class="set-status" role="status"></span>
         <button type="button" class="text-button set-retry" hidden>Retry</button>
@@ -2760,6 +2823,7 @@ function bindSet(form) {
     state.editor.save(form.dataset.setId);
   });
   form.querySelector(".remove-set").addEventListener("click", () => removeSet(form));
+  form.querySelectorAll("[data-weight-delta]").forEach(button => button.addEventListener("click", () => adjustWeight(button)));
   const fill = form.querySelector(".fill-previous");
   fill?.addEventListener("click", () => fillFromPrevious(form, fill.dataset));
   syncEditorView();
@@ -2792,16 +2856,19 @@ function fillFromPrevious(form, previous) {
   if (fillResult) form.elements.result.value = previous.previousResult;
   if (!fillWeight) { form.requestSubmit(); return; }
   const weight = previous.previousWeight === "" ? null : Number(previous.previousWeight);
-  // Last time's assistance stays assistance, even on sets recorded before it was a variation property.
-  if (weight < 0 && form.dataset.assisted !== "true") {
-    form.dataset.assisted = "true";
-    const label = form.elements.weight.labels?.[0]?.firstChild;
-    if (label) label.textContent = "Assist kg ";
-    const name = form.elements.weight.getAttribute("aria-label");
-    if (name) form.elements.weight.setAttribute("aria-label", name.replace(/ weight in kilograms$/, " assistance in kilograms"));
-  }
+  if (weight < 0) markAssisted(form);
   form.elements.weight.value = weight === null ? "" : String(Math.abs(weight));
   form.requestSubmit();
+}
+
+// Last time's assistance stays assistance, even before it was a Variation property.
+function markAssisted(form) {
+  if (form.dataset.assisted === "true") return;
+  form.dataset.assisted = "true";
+  const label = form.elements.weight.labels?.[0]?.firstChild;
+  if (label) label.textContent = "Assist kg ";
+  const name = form.elements.weight.getAttribute("aria-label");
+  if (name) form.elements.weight.setAttribute("aria-label", name.replace(/ weight in kilograms$/, " assistance in kilograms"));
 }
 
 async function retryPendingSets() {

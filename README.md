@@ -374,8 +374,15 @@ not completed; Gymdex saves any edit to the set above first. The × in a set's
 corner deletes it after confirmation, and the remaining sets are renumbered, as
 in history. Sets can be edited while the workout is active.
 
+To adjust weight without typing, open an exercise’s **⋯** menu and choose an
+increment under **Weight buttons**. This browser remembers it for that Exercise
+Configuration until you choose **Off**. On a blank weight, the buttons start
+from the Last workout weight when available, otherwise zero. They change only
+the weight. For Assisted variations, **+** increases the counterweight. The
+same buttons appear when correcting a set in History.
+
 Each exercise's **⋯** button, beside its done count, opens a sheet with the
-tracking hint, **Record sides**, **View progress**, **Replace exercise**,
+tracking hint, **Record sides**, **Weight buttons**, **View progress**, **Replace exercise**,
 **Reorder exercises**, **Add note** (while the exercise has none) and, last,
 **Remove exercise**. **Remove exercise** deletes the exercise with all its sets
 after confirmation, and also discards any unsaved drafts for its sets and note
