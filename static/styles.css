@@ -1704,3 +1704,24 @@ textarea {
 .record-list li { display: grid; gap: 1px; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 .record-exercise { font-weight: 620; color: var(--ink); }
 .record-list li span:not(.record-exercise) { color: var(--ink-2); }
+
+.weight-option { margin-top: 12px; }
+.weight-option select { width: 124px; min-height: 44px; }
+.weight-buttons { display: inline-flex; gap: 4px; }
+.set-actions .weight-buttons { margin-left: max(0px, calc(25% - 44px)); }
+.set-actions .weight-buttons ~ .set-status:not(.error) { flex: 1 1 84px; }
+.weight-buttons button {
+  min-width: 52px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: solid transparent;
+  border-width: 5px 0;
+  border-radius: 999px;
+  background: var(--surface-3) padding-box;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+.weight-buttons button:active { background-color: var(--accent-soft); color: var(--accent); }
