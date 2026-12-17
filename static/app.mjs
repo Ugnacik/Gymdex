@@ -67,20 +67,25 @@ outbox.context = {
 };
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
-const themes = { pulse: "Pulse", pop: "Pop", petal: "Petal Dark", titanium: "Titanium" };
+const themes = { pulse: "Pulse", pop: "Pop", "pop-dark": "Pop Dark", petal: "Petal Dark", titanium: "Titanium" };
 let theme = "pulse";
 try {
   const saved = window.localStorage.getItem("gymdex:theme");
   if (Object.hasOwn(themes, saved)) theme = saved;
 } catch { /* Use the default when browser storage is unavailable. */ }
 
+function isPop(name) {
+  return name === "pop" || name === "pop-dark";
+}
+
 function applyTheme() {
   const root = document.documentElement;
   if (!root) return;
+  const layoutChanged = isPop(root.dataset.theme) !== isPop(theme);
   root.dataset.theme = theme;
   const color = document.querySelector('meta[name="theme-color"]');
   if (color) color.content = window.getComputedStyle(root).getPropertyValue("--canvas").trim();
-  document.querySelectorAll(".sets-list").forEach(list => updateSetPicker(list));
+  if (layoutChanged) document.querySelectorAll(".sets-list").forEach(list => updateSetPicker(list));
 }
 applyTheme();
 
@@ -532,7 +537,7 @@ function openRoutinesScreen() {
 
 function renderWorkout() {
   // Keep Pop on the same Sets when sync replaces temporary ids and rebuilds the forms.
-  const visibleSets = theme === "pop"
+  const visibleSets = isPop(theme)
     ? new Set([...document.querySelectorAll(".set-form:not([hidden])")].map(formSetId))
     : null;
   const workout = state.data.active_workout;
@@ -2740,7 +2745,7 @@ function updateSetPicker(list, selected) {
   list.querySelector(".set-picker")?.remove();
   const forms = [...list.querySelectorAll(".set-form")];
   const active = selected || forms.find(form => !form.elements.completed.checked) || forms.at(-1);
-  const showPicker = theme === "pop" && forms.length > 1;
+  const showPicker = isPop(theme) && forms.length > 1;
   for (const form of forms) form.hidden = showPicker && form !== active;
   if (!showPicker) return;
 
@@ -2766,7 +2771,7 @@ function updateSetPicker(list, selected) {
 function renderSets(entry, list, selectedId) {
   list.innerHTML = entry.sets.map((set, index) => renderSet(entry, set, index)).join("");
   list.querySelectorAll(".set-form").forEach(bindSet);
-  if (theme === "pop") {
+  if (isPop(theme)) {
     const selected = selectedId && list.querySelector(`[data-set-id="${selectedId}"]`);
     updateSetPicker(list, selected);
   }
@@ -2884,7 +2889,7 @@ function bindSet(form) {
       form.elements.result.focus();
     } else if (state.restEnabled && done) state.restTimer.start();
     form.requestSubmit();
-    if (theme === "pop") {
+    if (isPop(theme)) {
       const advance = done && form.checkValidity();
       updateSetPicker(form.parentElement, advance ? undefined : form);
     }
@@ -2995,7 +3000,7 @@ function showInvalidSet(blocked) {
   const note = form ? null : document.querySelector('[data-note-target][data-dirty="true"]');
   if (form) {
     for (let parent = form.parentElement; parent; parent = parent.parentElement) if (parent.tagName === "DETAILS") parent.open = true;
-    if (theme === "pop") updateSetPicker(form.parentElement, form);
+    if (isPop(theme)) updateSetPicker(form.parentElement, form);
     form.scrollIntoView({ block: "center" });
     form.reportValidity();
   } else if (note) {
@@ -3017,7 +3022,7 @@ function addSet(button) {
   const list = button.closest(".exercise-entry").querySelector(".sets-list");
   list.insertAdjacentHTML("beforeend", renderSet(entry, set, entry.sets.length - 1));
   bindSet(list.lastElementChild);
-  if (theme === "pop") updateSetPicker(list, list.lastElementChild);
+  if (isPop(theme)) updateSetPicker(list, list.lastElementChild);
   syncSidesSwitch(entry);
   list.lastElementChild.elements.weight.focus();
 }

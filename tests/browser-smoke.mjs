@@ -322,6 +322,10 @@ try {
   await multi.locator('.set-picker button').nth(1).click();
   check('Pop switches the visible Set', await slots.first().isHidden() && await slots.nth(1).isVisible());
   await page.click('#open-settings');
+  await page.selectOption('#settings-theme', 'pop-dark');
+  await page.click('#close-settings');
+  check('Pop Dark keeps the selected Set', await slots.first().isHidden() && await slots.nth(1).isVisible());
+  await page.click('#open-settings');
   await page.selectOption('#settings-theme', 'pulse');
   await page.click('#close-settings');
   check('Leaving Pop restores every Set', await page.locator('.set-form:visible').count() === 5);
