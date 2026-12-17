@@ -12,7 +12,7 @@ There is no session, cookie, password, token, or per-route ACL. `GET /api/bootst
 
 The handler never reads `Authorization` or `Cookie`. Tests in `tests/test_http_safety.py` record that.
 
-This is consistent with AGENTS.md and the Raspberry Pi unit (`--host 127.0.0.1`). It is still a full read/write of the workout database, plus CSV export, if that bind or the Tailscale route is broader than the owner.
+The Raspberry Pi unit binds to loopback (`--host 127.0.0.1`). It is still a full read/write of the workout database, plus CSV export, if that bind or the Tailscale route is broader than the owner.
 
 Fix suggestions (not applied): keep binding to loopback; keep Tailscale as the only path from the phone; if the port might ever be on a shared network, add a single shared secret (header or Tailscale identity) before any `/api/` route, and refuse the rest. Unix-socket + reverse proxy would also shrink the surface.
 

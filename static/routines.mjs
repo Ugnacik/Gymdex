@@ -1,9 +1,5 @@
 import { bindReorderNameHold, openExerciseReorder } from "./exercise-reorder.mjs";
 
-// Routines: saved plans of Exercise Configurations with a set count for one Gym (see
-// CONTEXT.md and docs/adr/0002-routines.md). The start screen offers the selected Gym's
-// Routines beside plain Start; the Routines screen creates, edits and deletes them.
-
 export const ROUTINE_MAX_SETS = 20;
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;

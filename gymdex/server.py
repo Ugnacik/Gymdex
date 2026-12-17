@@ -87,14 +87,15 @@ def with_entry(operation):
 
 
 class GymdexServer(ThreadingHTTPServer):
-    def __init__(self, address: tuple[str, int], db_path: Path, vapid_path: Path | None = None):
+    def __init__(self, address: tuple[str, int], db_path: Path, vapid_path: Path | None = None,
+                 *, enable_push: bool = True):
         super().__init__(address, GymdexHandler)
         self.db_path = db_path
         with closing(db.connect(db_path)) as connection, connection:
             db.initialize(connection)
         # Notifications need the optional cryptography package; without it they are reported unavailable.
         self.push = None
-        if push.available():
+        if enable_push and push.available():
             vapid = push.Vapid.load_or_create(
                 vapid_path or Path(os.environ.get("GYMDEX_VAPID_PATH") or Path(db_path).parent / "vapid-private-key.pem"),
                 os.environ.get("GYMDEX_VAPID_SUBJECT", push.DEFAULT_SUBJECT),
