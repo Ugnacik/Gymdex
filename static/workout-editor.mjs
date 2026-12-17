@@ -155,7 +155,7 @@ export class WorkoutEditor {
     item.valid = valid;
     item.blocked = false;
     item.error = this.#drafts.error;
-    item.message = item.error ? "Not saved on phone. Keep this page open." : "Saved on phone; waiting to sync.";
+    item.message = item.error ? "Not saved on phone. Keep this page open." : "Saved on phone";
     this.#queue(key, item);
     this.#onChange();
     return true;

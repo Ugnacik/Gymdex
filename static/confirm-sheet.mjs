@@ -34,7 +34,7 @@ export function confirmInPage(document, question, { confirmLabel, cancelLabel = 
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       dialog.remove();
-      if (returnFocus?.isConnected) returnFocus.focus();
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       resolve(dialog.returnValue === "confirm");
     });
     dialog.showModal();
@@ -168,7 +168,7 @@ export function askTextInPage(document, question, { label, value = "", confirmLa
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       dialog.remove();
-      if (returnFocus?.isConnected) returnFocus.focus();
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       if (dialog.returnValue === "confirm") resolve(result);
       // Left with Escape, Cancel or a backdrop tap while saving: answer with the save's outcome.
       else if (pending) Promise.resolve(pending).then(resolve, () => resolve(null));
@@ -219,7 +219,7 @@ export function chooseInPage(document, question, { choices, selected = null, hin
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       dialog.remove();
-      if (returnFocus?.isConnected) returnFocus.focus();
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       resolve(dialog.returnValue === "choose" ? chosen : undefined);
     });
     dialog.showModal();

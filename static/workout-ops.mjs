@@ -123,7 +123,6 @@ export const workoutOps = {
       body: { ...op.values, request_id: op.request_id } }),
     done(op, answer, outbox) {
       if (answer?.id) remap(outbox, "set", op.setId, answer.id);
-      outbox.context.changed?.();
     },
   },
   removeSet: {

@@ -348,7 +348,7 @@ async function saveRoutineChoice(configuration) {
     const saved = await api(`/api/routines/${context.routine.id}/exercises`, {
       method: "POST", body: JSON.stringify(configuration),
     });
-    closePicker();
+    closePicker(null);
     await context.onSave(saved);
     showToast("Exercise added to routine.");
   } catch (error) { showToast(error.message); }
@@ -1360,7 +1360,7 @@ function openHistory(initialWorkoutId = null) {
       const entry = selectedDetail.workout_exercises.find((item) => item.sets.some((set) => set.id === saved.id));
       entry.sets = entry.sets.map((set) => set.id === saved.id ? saved : set);
       await rerenderChangedDetail();
-      detail.querySelector(`[data-edit-set="${saved.id}"]`)?.focus();
+      detail.querySelector(`[data-edit-set="${saved.id}"]`)?.focus({ preventScroll: true });
       showToast("Set corrected.");
     } catch (error) { status.textContent = error.message; button.disabled = false; }
   });
@@ -1381,7 +1381,7 @@ function openHistory(initialWorkoutId = null) {
       const owner = exerciseId ? selectedDetail.workout_exercises.find((item) => item.id === exerciseId) : selectedDetail.workout;
       owner.note = saved.note;
       detail.innerHTML = renderHistoryDetail(selectedDetail, !state.data.active_workout);
-      detail.querySelector(`[data-edit-note="${target}"]`)?.focus();
+      detail.querySelector(`[data-edit-note="${target}"]`)?.focus({ preventScroll: true });
       showToast("Note saved.");
     } catch (error) { status.textContent = error.message; button.disabled = false; }
   }
@@ -1776,7 +1776,7 @@ function openManage() {
     showToast(notice);
     await refresh();
     await load();
-    content.focus();
+    content.focus({ preventScroll: true });
   }
   const itemFor = (key) => {
     const [kind, id] = key.split(":");
@@ -1926,7 +1926,15 @@ function remapId(type, from, to) {
   if (type === "set" && copiedSets.delete(from)) copiedSets.add(to);
   if (type === "set" && restDue.delete(from)) restDue.add(to);
   if (type === "entry" && state.collapsedExercises.delete(from)) state.collapsedExercises.add(to);
-  scheduleWorkoutRender();
+  // Adding a Set changes just its id. Replacing the focused input here
+  // dismisses the iOS keyboard, even when focus is immediately restored.
+  if (type === "set") {
+    const form = document.querySelector(`.set-form[data-set-id="${from}"]`);
+    if (form && !document.querySelector(`.set-form[data-set-id="${to}"]`)) {
+      form.dataset.setId = String(to);
+      syncEditorView();
+    } else scheduleWorkoutRender(); // A replay can collapse duplicate slots.
+  }
 }
 
 // Synced ids and the server's Last workout show without disturbing what is being typed:
@@ -2133,15 +2141,18 @@ function openSheet(content) {
     wrapper.id = "picker";
     wrapper.className = "sheet-backdrop";
     wrapper.setAttribute("aria-labelledby", "picker-title");
-    wrapper.cleanup = () => {
-      if (wrapper.cleaned) return;
-      wrapper.cleaned = true;
+    let cleaned = false;
+    wrapper.cleanup = (focus) => {
+      if (cleaned) return;
+      cleaned = true;
       wrapper.remove();
       state.pickerContext = null;
       state.pickerReplace = null;
       document.querySelector("main")?.removeAttribute("inert");
-      if (origin?.isConnected) origin.focus();
-      else document.querySelector("#open-picker")?.focus();
+      if (focus === null) return; // The caller replaces the underlying screen.
+      const target = focus ? document.querySelector(focus) : origin;
+      if (target?.isConnected && !target.matches?.("input, textarea, select")) target.focus({ preventScroll: true });
+      else document.querySelector("#open-picker")?.focus({ preventScroll: true });
     };
     wrapper.addEventListener("close", () => wrapper.cleanup());
     wrapper.addEventListener("click", (event) => { if (event.target === wrapper) closePicker(); });
@@ -2232,7 +2243,9 @@ function renderPickerResults(query) {
   chip.hidden = !group;
   chip.innerHTML = group ? `${escapeHtml(group)} <span aria-hidden="true">×</span>` : "";
   chip.setAttribute("aria-label", group ? `Clear Muscle Group ${group}` : "");
-  document.querySelector("#picker-results").innerHTML = `
+  const results = document.querySelector("#picker-results");
+  results.scrollTop = 0;
+  results.innerHTML = `
       ${configurations.length ? `<div class="section-title"><h3>${filtering ? "Saved" : "Recent"} at ${gymName}</h3>${filtering ? `<span>${configurations.length}</span>` : ""}</div><div class="recent-list">${configurations.map((item) => `<button class="recent-card" data-profile-id="${item.profile_id}"><strong>${escapeHtml(exerciseDisplayName(item))}</strong><span>${escapeHtml(configurationLabel(item))}</span></button>`).join("")}</div>` : ""}
       <div class="section-title"><h3>Exercise catalog</h3><span>${filtered.length}</span></div>
       <div class="exercise-list">${filtered.map((item) => `<button class="exercise-card" data-variation-id="${item.id}"><strong>${escapeHtml(exerciseDisplayName(item))}</strong><span>${escapeHtml(item.equipment.join(" · "))}</span></button>`).join("") || (configurations.length
@@ -2350,6 +2363,9 @@ function renderCustomExerciseForm(query = "") {
     if (focus) entry.focus();
     return true;
   };
+  sheet.querySelector("#add-equipment").addEventListener("pointerdown", event => {
+    if (document.activeElement === entry.input) event.preventDefault();
+  });
   sheet.querySelector("#add-equipment").addEventListener("click", () => addEquipment());
   chips.addEventListener("click", (event) => {
     const button = event.target.closest?.("[data-remove-equipment]");
@@ -2399,8 +2415,7 @@ function closePicker(focus = "#open-picker") {
   picker?.close();
   // Native close events are queued. Remove the picker before a reload checks for it,
   // and return focus once, so a late event cannot steal focus from the refreshed card.
-  picker?.cleanup();
-  document.querySelector(focus)?.focus();
+  picker?.cleanup(focus);
 }
 
 async function addRecent(profileId, button = null) {
@@ -2445,9 +2460,9 @@ async function addWorkoutExercise(choice, control, doneMessage) {
     if (!added) return;
     state.pickerAdded = state.pickerSession;
     swallowTaps(control);
-    closePicker();
+    closePicker(null);
     render();
-    document.querySelector(`[data-exercise-more="${added.id}"]`)?.closest?.(".workout-exercise-card")?.scrollIntoView?.({ block: "center" });
+    document.querySelector(`[data-exercise-more="${added.id}"]`)?.closest?.(".workout-exercise-card")?.scrollIntoView?.({ block: "nearest" });
     showToast(doneMessage);
   } catch (error) {
     showToast(error.message);
@@ -2548,9 +2563,9 @@ async function saveReplacedExercise(choice, control = null) {
     replaced = true;
     const focus = replacing.focus;
     swallowTaps(control);
-    closePicker(focus);
+    closePicker(null);
     render();
-    document.querySelector(focus)?.focus();
+    document.querySelector(focus)?.focus({ preventScroll: true });
     const name = exerciseDisplayName(replacement);
     showToast(clears && logged ? `Replaced with ${name}. Cleared set values that no longer match.` : `Replaced with ${name}.`);
   } catch (error) {
@@ -2588,9 +2603,9 @@ async function saveMachine(event, change, { manufacturer, label }) {
   try {
     const body = { equipment: state.selectedEquipment, manufacturer: manufacturer.value.trim(), label: label.value.trim() };
     if (!state.editor?.changeMachine(change.entry.id, body)) throw new Error("The machine cannot be changed right now.");
-    closePicker(change.focus);
+    closePicker(null);
     render();
-    document.querySelector(change.focus)?.focus();
+    document.querySelector(change.focus)?.focus({ preventScroll: true });
     showToast(`Changed to ${configurationLabel(body)}.`);
   } catch (error) {
     if (submit) submit.disabled = false;
@@ -2988,7 +3003,7 @@ function showStatus(status, id, message, error = false, transient = false) {
   if (!transient || !message) return;
   entry.timer = setTimeout(() => {
     status.classList.add("is-faded");
-    // Empty once faded, so an empty note status takes no room.
+    // Clear the faded message so it is no longer announced.
     entry.timer = setTimeout(() => { status.textContent = ""; status.classList.remove("is-faded"); }, 400);
   }, STATUS_FADE_MS);
 }
