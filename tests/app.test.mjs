@@ -62,6 +62,8 @@ function readPreviousButton(form, html) {
 
 // The harness workout started 2026-09-22 10:00 UTC; by default the clock reads 25 minutes later.
 async function harness(disk = storage(), initialData = {}, { now = Date.parse('2026-09-22T10:25:00Z'), location } = {}) {
+  // These tests drive every set form at once, as Pulse shows them; Pop is covered by the browser suite.
+  if (!disk.getItem("gymdex:theme")) disk.setItem("gymdex:theme", "pulse");
   const nodes = Object.fromEntries(['#app', '#toast', '#sync-status', '#picker-results', 'main',
     '#muscle-group-filter', '#clear-muscle-group-filter', '#muscle-group-chip', '#open-picker', '#open-settings', '#open-history', '#open-progress', '#open-manage', '#cancel-workout', '#finish', '#add-gym-form', '#start-workout', '#create-exercise',
     '#rest-enabled', '#rest-controls', '#rest-duration', '#rest-clock', '#rest-status', '#rest-start', '#rest-pause', '#rest-stop',
