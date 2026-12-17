@@ -1301,7 +1301,10 @@ function openHistory(initialWorkoutId = null) {
       const form = detail.querySelector(`[data-history-set="${toggle.dataset.editSet}"]`);
       form.hidden = !form.hidden;
       if (form.hidden) form.reset();
-      else form.elements.weight.focus();
+      else {
+        form.elements.weight.focus();
+        form.elements.weight.select?.();
+      }
       return;
     }
     const cancel = target.closest("[data-cancel-edit]");

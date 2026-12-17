@@ -404,8 +404,17 @@ try {
   await setStep('0');
   check('Turning buttons off keeps the draft', !await set.locator('[data-weight-delta]').count()
     && await set.locator('[name=weight]').inputValue() === '40.5');
-  await set.locator('[name=weight]').fill('42.5');
-  await set.locator('[name=result]').fill('8');
+  await set.locator('[name=result]').fill('10');
+  await set.locator('[name=weight]').tap();
+  await page.keyboard.type('42.5');
+  await set.locator('[name=result]').tap();
+  await page.keyboard.type('8');
+  check('First tap lets typing replace a Set value', await set.locator('[name=weight]').inputValue() === '42.5'
+    && await set.locator('[name=result]').inputValue() === '8');
+  await set.locator('[name=weight]').tap();
+  await page.waitForTimeout(600); // A separate tap, outside the browser double-tap gesture.
+  await set.locator('[name=weight]').tap();
+  check('Second tap places the caret', await set.locator('[name=weight]').evaluate(input => input.selectionStart === input.selectionEnd));
   await set.locator('[name=completed]').check();
   await page.waitForFunction(() => document.querySelector('[data-exercise-count]')?.textContent === '1/2 done');
   check('Done completes a Set in one tap', (await read('/api/bootstrap')).workout_exercises[0].sets[0].completed === 1);
@@ -908,6 +917,8 @@ try {
   await page.locator('#open-history').click();
   await page.locator(`[data-history-id="${historyWorkoutId}"]`).click();
   await historySet.locator('[data-edit-set]').click();
+  check('Edit selects the recorded Weight in History', await historySet.locator('[name=weight]').evaluate(input =>
+    input.selectionStart === 0 && input.selectionEnd === input.value.length));
   await historySet.locator('[data-weight-delta="-1.25"]').tap();
   check('History uses the saved increment after reload', await historySet.locator('[name=weight]').inputValue() === '44.25');
   await historySet.locator('[data-cancel-edit]').click();
