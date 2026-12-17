@@ -321,6 +321,7 @@ test('Save as routine on the finish summary defaults to the trained Muscle Group
     app.form.elements.completed.checked = true;
     app.form.events.input();
     await app.nodes['#finish'].events.click();
+    await settle();
     assert.match(app.nodes['#app'].innerHTML, /Workout complete/);
     const asked = [];
     app.env.askText = async (question, options) => { asked.push([question, options.value]); return null; };
@@ -351,6 +352,7 @@ test('Save as routine offers to replace the routine that has the name, asks firs
   app.form.elements.completed.checked = true;
   app.form.events.input();
   await app.nodes['#finish'].events.click();
+  await settle();
   const questions = [];
   app.env.ask = async (question, options) => { questions.push([question, options]); return true; };
   let opened = 0;

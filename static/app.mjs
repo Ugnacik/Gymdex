@@ -57,7 +57,7 @@ const drafts = new DraftStore(() => window.localStorage);
 const outbox = new Outbox({
   storage: () => window.localStorage, request: (path, options) => api(path, options), kinds: workoutOps,
   schedule: setTimeout, clear: clearTimeout, online: () => navigator.onLine,
-  onChange: () => updateSyncStatus(), onIdle: () => retryPendingSets(),
+  onChange: () => updateSyncStatus(), onIdle: () => { retryPendingSets(); prepareRoutineName(); },
 });
 outbox.context = {
   data: () => state.data,
@@ -302,6 +302,17 @@ function renderFinishSummary() {
   </section>`;
 }
 
+// Finish may sync before or after the summary appears. Fetch the suggestion
+// once so iOS can focus the popup directly in the tap handler.
+function prepareRoutineName() {
+  const summary = state.summary;
+  if (!summary || summary.requestedName || outbox.size) return;
+  summary.requestedName = true;
+  api(`/api/history/${summary.workout.id}`).then(({ workout }) => {
+    if (workout) summary.workout = workout;
+  }).catch(() => {}); // The Gym name is the fallback.
+}
+
 async function saveWorkoutRoutine(workout) {
   // One sheet at a time, however often Save as routine is tapped.
   if (state.savingRoutine) return;
@@ -309,7 +320,7 @@ async function saveWorkoutRoutine(workout) {
   let saved = null;
   try {
     saved = await askText(`Save this workout as a routine at ${workout.gym_name}`, {
-      label: "Routine name", confirmLabel: "Save routine",
+      label: "Routine name", confirmLabel: "Save routine", popup: true,
       // Same title history shows for this workout (trained Muscle Groups, or the Gym).
       value: workoutTitle(workout),
       submit: (name) => api(`/api/history/${workout.id}/routine`, { method: "POST", body: JSON.stringify({ name }) }),
@@ -443,13 +454,8 @@ function renderStart() {
   document.querySelector("#summary-history")?.addEventListener("click", () => {
     if (!stillSyncing()) openHistory(state.summary.workout.id);
   });
-  document.querySelector("#summary-routine")?.addEventListener("click", async () => {
-    if (stillSyncing()) return;
-    // The finished workout's trained Muscle Groups come from its history record; the copy kept
-    // from the Active Workout has none, so without a connection the name falls back to the Gym.
-    let workout = state.summary.workout;
-    try { workout = (await api(`/api/history/${workout.id}`)).workout ?? workout; } catch { /* Gym name it is. */ }
-    await saveWorkoutRoutine(workout);
+  document.querySelector("#summary-routine")?.addEventListener("click", () => {
+    if (!stillSyncing()) return saveWorkoutRoutine(state.summary.workout);
   });
   document.querySelectorAll("[data-gym-id]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -2103,6 +2109,7 @@ async function endWorkout(cancel) {
     state.askStillTraining = false;
     forgetWorkoutMarks();
     state.summary = summary;
+    prepareRoutineName();
     state.selectedGymId = gymId;
     await load();
     if (summary) {

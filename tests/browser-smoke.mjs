@@ -713,7 +713,14 @@ try {
   const routineName = await page.getByRole('textbox', { name: 'Routine name' }).inputValue();
   check('Summary routine name defaults to the trained Muscle Groups', finishedGroups.length > 0
     && routineName === (finishedGroups.length === 1 ? finishedGroups[0] : `${finishedGroups.slice(0, -1).join(', ')} & ${finishedGroups.at(-1)}`));
-  await page.getByRole('textbox', { name: 'Routine name' }).fill('Saved from summary');
+  const nameField = page.getByRole('textbox', { name: 'Routine name' });
+  check('Save routine opens centered with the suggestion selected', await nameField.evaluate(input => {
+    const box = input.closest('dialog').getBoundingClientRect();
+    return Math.abs(box.top + box.height / 2 - innerHeight / 2) < 2 && document.activeElement === input
+      && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+  }));
+  await page.keyboard.type('Saved from summary');
+  check('Typing replaces the suggestion', await nameField.inputValue() === 'Saved from summary');
   await page.getByRole('button', { name: 'Save routine', exact: true }).click();
   await page.getByRole('button', { name: 'Start Saved from summary', exact: false }).waitFor();
   check('Summary saves a routine', (await read('/api/routines?gym_id=1')).routines.length === 2);

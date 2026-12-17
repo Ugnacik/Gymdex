@@ -54,11 +54,12 @@ export function confirmInPage(document, question, { confirmLabel, cancelLabel = 
 // answer true before run(text) saves, and only one save is in flight at a time. Editing the
 // text withdraws the offer, since it was about the text that failed.
 export function askTextInPage(document, question, { label, value = "", confirmLabel, cancelLabel = "Cancel", maxLength = 80, submit,
-  errorAction = null }) {
+  errorAction = null, popup = false }) {
   const returnFocus = document.activeElement;
   const element = (tagName, className, text) =>
     Object.assign(document.createElement(tagName), { className, textContent: text });
   const dialog = element("dialog", "history-dialog confirm-sheet", "");
+  if (popup) dialog.className += " text-popup";
   const form = element("form", "confirm-body", "");
   const text = element("p", "confirm-question", question);
   text.id = "text-sheet-question";
@@ -175,8 +176,9 @@ export function askTextInPage(document, question, { label, value = "", confirmLa
       else resolve(null);
     });
     dialog.showModal();
-    input.focus();
-    input.select?.();
+    input.focus({ preventScroll: true });
+    if (input.setSelectionRange) input.setSelectionRange(0, input.value.length);
+    else input.select?.();
   });
 }
 
