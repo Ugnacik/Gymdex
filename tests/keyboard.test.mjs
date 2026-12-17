@@ -3,73 +3,114 @@ import { test } from 'node:test';
 import { followVisualViewport } from '../static/keyboard.mjs';
 
 function page() {
-  const listeners = {};
-  const on = (target) => (event, callback) => { (listeners[`${target}:${event}`] ??= []).push(callback); };
-  const fire = (target, event, detail) => (listeners[`${target}:${event}`] ?? []).forEach((callback) => callback(detail));
+  const events = {};
+  const on = (name, handler) => { events[name] = handler; };
   const style = {};
   const frames = [];
-  const viewport = { offsetTop: 0, height: 780, addEventListener: on('viewport') };
-  const window = { visualViewport: viewport, requestAnimationFrame: (callback) => frames.push(callback) };
-  const document = {
-    activeElement: null,
-    documentElement: { clientHeight: 780, attributes: new Set(), style: { setProperty: (name, value) => { style[name] = value; } },
-      toggleAttribute(name, on) { if (on) this.attributes.add(name); else this.attributes.delete(name); } },
-    addEventListener: on('document'),
+  const timers = new Map();
+  const viewport = { offsetTop: 0, height: 780, addEventListener: on };
+  const window = {
+    visualViewport: viewport, scrollY: 0,
+    addEventListener: (name, fn) => { events['page-' + name] = fn; },
+    requestAnimationFrame: fn => frames.push(fn),
+    setTimeout(fn) { timers.set(fn, fn); return fn; },
+    clearTimeout(id) { timers.delete(id); },
   };
-  const field = (inSheet, tagName = 'INPUT') => ({ tagName, scrolled: [],
-    closest: (selector) => (inSheet && selector === '.sheet, dialog' ? {} : null),
-    scrollIntoView(options) { this.scrolled.push(options); } });
-  const runFrames = () => frames.splice(0).forEach((callback) => callback());
-  return { window, document, viewport, style, fire, field, runFrames };
+  const root = {
+    clientHeight: 780, get scrollHeight() { return 1600 + parseFloat(style['--keyboard-height']); },
+    style: { setProperty(name, value) { style[name] = value; } },
+    toggleAttribute(name, on) { this[name] = on; },
+  };
+  const document = { documentElement: root, addEventListener: on };
+  const sheet = {
+    scrollTop: 0, classList: { contains: () => false },
+    getBoundingClientRect: () => ({ top: 20, bottom: 760 }),
+    querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 76 }) }),
+  };
+  function focus(top, container = sheet) {
+    document.activeElement = { matches: () => true, closest: () => container,
+      getBoundingClientRect: () => ({ top, bottom: top + 50 }) };
+    events.focusin();
+  }
+  function resize(height, offsetTop = 0) {
+    Object.assign(viewport, { height, offsetTop });
+    events.resize();
+  }
+  function settle() {
+    for (const fn of timers.values()) fn();
+    timers.clear();
+    frames.splice(0).forEach(fn => fn());
+  }
+  return { window, document, root, events, style, focus, sheet, resize, settle };
 }
 
-test('sheets and dialogs follow the visible area when the keyboard opens and closes', () => {
-  const { window, document, viewport, style, fire } = page();
-  followVisualViewport({ window, document });
-  assert.deepEqual(style, { '--viewport-top': '0px', '--viewport-bottom': '0px', '--viewport-height': '780px', '--keyboard-height': '0px' });
-  Object.assign(viewport, { offsetTop: 40, height: 400 });
-  fire('viewport', 'resize');
-  assert.deepEqual(style, { '--viewport-top': '40px', '--viewport-bottom': '340px', '--viewport-height': '400px', '--keyboard-height': '380px' });
-  assert.ok(document.documentElement.attributes.has('data-keyboard'), 'a keyboard-sized shrink marks the keyboard open');
-  Object.assign(viewport, { offsetTop: 0, height: 780 });
-  fire('viewport', 'scroll');
-  assert.deepEqual(style, { '--viewport-top': '0px', '--viewport-bottom': '0px', '--viewport-height': '780px', '--keyboard-height': '0px' });
-  assert.ok(!document.documentElement.attributes.has('data-keyboard'));
-  viewport.height = 700;
-  fire('viewport', 'resize');
-  assert.ok(!document.documentElement.attributes.has('data-keyboard'), 'a hidden toolbar is not a keyboard');
-  assert.equal(style['--keyboard-height'], '0px');
+test('a closing keyboard keeps the sheet and filter stable through a tap', () => {
+  const p = page();
+  followVisualViewport(p);
+  p.resize(400, 40);
+  assert.deepEqual(p.style, { '--viewport-top': '40px', '--viewport-bottom': '340px', '--viewport-height': '400px', '--keyboard-height': '380px' });
+  p.resize(500);
+  p.events.pointerdown({});
+  p.resize(780);
+  p.events.scroll();
+  p.settle();
+  assert.equal(p.style['--viewport-height'], '400px');
+  assert.equal(p.root['data-keyboard'], true);
+  p.events.pointerup();
+  p.settle();
+  assert.equal(p.style['--viewport-height'], '780px');
+  assert.equal(p.root['data-keyboard'], false);
+  p.resize(700);
+  assert.equal(p.style['--keyboard-height'], '0px');
 });
 
-test('the focused field in a sheet or dialog is scrolled to the middle once the keyboard has resized the view', () => {
-  const { window, document, viewport, fire, field, runFrames } = page();
-  followVisualViewport({ window, document });
-  const equipment = field(true);
-  document.activeElement = equipment;
-  fire('document', 'focusin', { target: equipment });
-  runFrames();
-  assert.deepEqual(equipment.scrolled, [{ block: 'center' }]);
-  viewport.height = 400;
-  fire('viewport', 'resize');
-  runFrames();
-  assert.deepEqual(equipment.scrolled, [{ block: 'center' }, { block: 'center' }]);
+test('a second field opening the keyboard cancels the pending close', () => {
+  const p = page();
+  followVisualViewport(p);
+  p.resize(400);
+  p.resize(780);
+  p.focus(150);
+  p.resize(400);
+  p.settle();
+  assert.equal(p.style['--viewport-height'], '400px');
+  assert.equal(p.sheet.scrollTop, 0);
+});
 
-  const setInput = field(false);
-  document.activeElement = setInput;
-  fire('document', 'focusin', { target: setInput });
-  fire('viewport', 'resize');
-  runFrames();
-  assert.deepEqual(setInput.scrolled, [], 'the page scrolls its own fields, given room by --keyboard-height');
-  const button = field(true, 'BUTTON');
-  document.activeElement = button;
-  fire('document', 'focusin', { target: button });
-  runFrames();
-  assert.deepEqual(button.scrolled, [], 'buttons do not open the keyboard');
+test('only reveal the current obscured field, within its own sheet', () => {
+  const p = page();
+  followVisualViewport(p);
+  p.focus(610);
+  p.resize(400);
+  p.focus(180);
+  p.settle();
+  assert.equal(p.sheet.scrollTop, 0);
+  p.focus(380);
+  p.settle();
+  assert.equal(p.sheet.scrollTop, 38);
+  p.focus(45);
+  p.settle();
+  assert.equal(p.sheet.scrollTop, -1);
+  p.focus(600, null);
+  p.settle();
+  assert.equal(p.sheet.scrollTop, -1);
+});
+
+test('closing at the bottom releases only padding that would not move a Set', () => {
+  const p = page();
+  followVisualViewport(p);
+  p.resize(400);
+  p.window.scrollY = 1000;
+  p.resize(780);
+  p.settle();
+  assert.equal(p.style['--keyboard-height'], '180px');
+  p.window.scrollY = 780;
+  p.events['page-scroll']();
+  assert.equal(p.style['--keyboard-height'], '0px');
 });
 
 test('without visualViewport nothing is changed', () => {
-  const { window, document, style } = page();
-  delete window.visualViewport;
-  followVisualViewport({ window, document });
-  assert.deepEqual(style, {});
+  const p = page();
+  delete p.window.visualViewport;
+  followVisualViewport(p);
+  assert.deepEqual(p.style, {});
 });

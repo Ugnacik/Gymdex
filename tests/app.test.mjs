@@ -2880,14 +2880,15 @@ test('the Routines screen edits a routine\'s exercises, set counts and order', a
   assert.match(html, /Hold an exercise name to drag it to a new place\./);
   assert.match(html, /<h3 data-reorder-name="1">Dip<\/h3>/);
 
-  await content.events.change({ target: { closest: () => Object.assign(node(), { dataset: { setCount: '1' }, value: '4' }) } });
+  const changeCount = value => content.events.change({ target: { closest: () => Object.assign(node(), { dataset: { setCount: '1' }, value }) } });
+  await Promise.all([changeCount('3'), changeCount('4')]);
   assert.deepEqual(requests.at(-1), ['PUT /api/routines/4', { exercises: [{ profile_id: 1, set_count: 3 }, { profile_id: 2, set_count: 4 }] }]);
 
   const questions = [];
   app.env.ask = async (question, options) => { questions.push([question, options]); return questions.length > 1; };
   await click('[data-remove-routine-exercise]', { removeRoutineExercise: '1' });
   assert.deepEqual(questions[0], ['Remove Dip from Push?', { confirmLabel: 'Remove', danger: true }]);
-  assert.equal(requests.filter(([key]) => key.startsWith('PUT')).length, 1);
+  assert.equal(requests.filter(([key]) => key.startsWith('PUT')).length, 2);
   await click('[data-remove-routine-exercise]', { removeRoutineExercise: '1' });
   assert.deepEqual(requests.at(-1), ['PUT /api/routines/4', { exercises: [{ profile_id: 1, set_count: 3 }] }]);
   assert.equal(app.nodes['#toast'].textContent, 'Dip removed.');

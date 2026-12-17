@@ -87,7 +87,8 @@ body::before {
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button, summary, label { touch-action: manipulation; }
 a { -webkit-tap-highlight-color: transparent; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 
@@ -552,9 +553,8 @@ textarea {
 .note-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 420; }
 .note[open] .note-preview { display: none; }
 .note textarea { margin-top: 4px; }
-.note-status { margin: 6px 0 0; font-size: 0.76rem; color: var(--muted); transition: opacity 400ms var(--ease-out); }
+.note-status { min-height: 1.45em; margin: 6px 0 0; font-size: 0.76rem; color: var(--muted); transition: opacity 400ms var(--ease-out); }
 .note-status.is-faded { opacity: 0; }
-.note-status:empty { display: none; }
 .note-status.error { color: var(--danger); }
 .note-text { margin: 8px 0 0; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -967,7 +967,7 @@ textarea {
 .exercise-more {
   position: absolute;
   top: 4px;
-  right: 42px;
+  right: 44px;
   display: grid;
   place-items: center;
   width: 44px;
@@ -1053,7 +1053,6 @@ textarea {
   box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   padding: 8px 18px calc(26px + env(safe-area-inset-bottom));
   overscroll-behavior: contain;
-  animation: sheet-in 520ms var(--ease) both;
 }
 .sheet-handle { width: 38px; height: 5px; margin: 0 auto 6px; border-radius: 99px; background: var(--hairline-strong); }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; }
@@ -1094,9 +1093,9 @@ textarea {
 .picker-create { padding-top: 16px; }
 /* Typing a name leaves the results the room above the keyboard; a set filter shrinks to a chip. */
 .filter-chip { display: none; }
-:root[data-keyboard] .picker-catalog:has(#exercise-search:focus) > .picker-filters { display: none; }
+:root[data-keyboard] .picker-catalog:not(:has(#muscle-group-filter:focus)) > .picker-filters { display: none; }
 :root[data-keyboard] .sheet.picker-catalog { padding-bottom: 8px; }
-:root[data-keyboard] .picker-catalog:has(#exercise-search:focus) > .filter-chip:not([hidden]) {
+:root[data-keyboard] .picker-catalog:not(:has(#muscle-group-filter:focus)) > .filter-chip:not([hidden]) {
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
@@ -1189,7 +1188,8 @@ textarea {
 .exercise-search-panel[hidden] { display: none; }
 .exercise-search-panel .search { margin: 0; }
 .exercise-search-status, .history-filters .exercise-search-status { margin: 0 4px; color: var(--muted); font-size: 0.8rem; font-weight: 450; }
-.exercise-search-status:empty, .exercise-search-list:empty { display: none; }
+.exercise-search-status { min-height: 1.5em; }
+.exercise-search-list:empty { display: none; }
 .exercise-search-list { max-height: min(320px, 45vh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .exercise-search-list button {
   width: 100%;
@@ -1254,8 +1254,9 @@ textarea {
   box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   color: var(--ink);
 }
-.history-dialog[open] { animation: sheet-in 520ms var(--ease) both; }
-@keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Tap and drag targets start at their final coordinates, including during keyboard changes. */
+.sheet-backdrop[open], .history-dialog[open] { animation: sheet-in 140ms var(--ease) both; }
+@keyframes sheet-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* Keep sheet navigation reachable while the content scrolls. */
 .history-dialog > .sheet-header, .sheet > .sheet-header {
@@ -1558,9 +1559,9 @@ textarea {
 /* Settings fills the viewport while the previous screen keeps its inputs. */
 .settings-screen {
   position: fixed;
-  inset: 0;
+  inset: var(--viewport-top, 0px) 0 auto;
   width: 100%;
-  height: 100dvh;
+  height: var(--viewport-height, 100dvh);
   max-width: none;
   max-height: none;
   margin: 0;
@@ -1711,7 +1712,7 @@ textarea {
 .weight-option select { width: 124px; min-height: 44px; }
 .weight-buttons { display: inline-flex; gap: 4px; }
 .set-actions .weight-buttons { margin-left: max(0px, calc(25% - 44px)); }
-.set-actions .weight-buttons ~ .set-status:not(.error) { flex: 1 1 84px; }
+.set-actions .weight-buttons ~ .set-status:not(.error) { flex: 1 1 70px; line-height: 1.2; }
 .weight-buttons button {
   min-width: 52px;
   min-height: 44px;

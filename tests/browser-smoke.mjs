@@ -88,9 +88,11 @@ try {
     await chip.click();
     check(`${surface}: the chip clears the filter without leaving the search`, await page.locator('#muscle-group-filter').inputValue() === ''
       && !await chip.isVisible() && await search.evaluate(input => input === document.activeElement));
+    const beforeBlur = await results.boundingBox();
     await search.blur();
-    check(`${surface}: leaving the search brings the filter back`, await page.locator('.picker-filters').isVisible());
+    check(`${surface}: search blur keeps results under the finger`, (await results.boundingBox()).y === beforeBlur.y);
     await keyboard(false);
+    await page.locator('.picker-filters').waitFor();
     check(`${surface}: without a keyboard the filter stays while typing`, await search.focus().then(() => page.locator('.picker-filters').isVisible())
       && (await results.boundingBox()).height >= roomBefore - 1);
     await page.locator('#muscle-group-filter').selectOption('Back');
@@ -390,17 +392,17 @@ try {
     await page.locator('#weight-step').selectOption(value);
     await page.locator('#close-picker').click();
   };
-  check('Weight buttons start off', !await page.locator('[data-weight-delta]').count());
-  await setStep('2.5');
+  check('The default Weight buttons are available', await set.locator('[data-weight-delta="2.5"]').isVisible());
   await set.locator('[name=weight]').fill('40,5');
   await set.locator('[data-weight-delta="2.5"]').tap();
+  check('A Weight adjustment keeps the keyboard on its field', await set.locator('[name=weight]').evaluate(input => input === document.activeElement));
   check('Weight buttons adjust decimal commas without completing the Set',
     await set.locator('[name=weight]').inputValue() === '43' && !await set.locator('[name=completed]').isChecked()
     && await set.locator('[name=result]').inputValue() === '');
   await set.locator('[data-weight-delta="-2.5"]').tap();
   check('Decreasing reverses the adjustment', await set.locator('[name=weight]').inputValue() === '40.5');
   await setStep('0');
-  check('Turning buttons off keeps the draft', !await page.locator('[data-weight-delta]').count()
+  check('Turning buttons off keeps the draft', !await set.locator('[data-weight-delta]').count()
     && await set.locator('[name=weight]').inputValue() === '40.5');
   await set.locator('[name=weight]').fill('42.5');
   await set.locator('[name=result]').fill('8');
@@ -964,9 +966,19 @@ try {
     await bench.locator('.set-form').last().locator('.remove-set').click();
     await answer('Remove');
   }
+  await page.evaluate(() => {
+    document.addEventListener('focusin', function onFocus(event) {
+      if (!event.target.matches('.set-form [name=weight]')) return;
+      window.newSetField = event.target;
+      document.removeEventListener('focusin', onFocus);
+    });
+  });
   await bench.locator('.add-set').click();
   await bench.locator('.set-form').nth(1).waitFor();
   const copied = bench.locator('.set-form').nth(1);
+  await page.waitForFunction(() => document.querySelector('#sync-status')?.textContent === 'Synced');
+  check('Sync leaves the added Set input mounted and focused', await copied.locator('[name=weight]').evaluate(input =>
+    input === window.newSetField && input === document.activeElement));
   check('Add set copies the set above', await copied.locator('[name=weight]').inputValue() === '45.5' && await copied.locator('[name=result]').inputValue() === '8');
   await copied.locator('.fill-previous').click();
   check('Last workout fills an untouched Add set copy completely', await eventually(async () => {

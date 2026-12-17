@@ -155,14 +155,14 @@ export function openRoutines(context, gym) {
   }
 
   // Saves the open Routine's whole ordered exercise list and shows the result.
-  async function saveExercises(exercises, notice) {
+  async function saveExercises(exercises, notice, { countOnly = false } = {}) {
     const routine = current();
     busy = true;
     try {
       replaceRoutine(await api(`/api/routines/${routine.id}`, { method: "PUT", body: JSON.stringify({
         exercises: exercises.map(({ profile_id, set_count }) => ({ profile_id, set_count })),
       }) }));
-      render();
+      if (!countOnly) render();
       if (notice) showToast(notice);
       return true;
     } catch (error) { showToast(error.message); render(); return false; }
@@ -238,13 +238,20 @@ export function openRoutines(context, gym) {
       finally { busy = false; }
     }
   });
+  let pendingCounts;
   content.addEventListener("change", async (event) => {
     const select = event.target.closest?.("[data-set-count]");
     const routine = current();
-    if (!select || !routine || busy) return;
+    if (!select || !routine || (busy && !pendingCounts)) return;
     const index = Number(select.dataset.setCount);
-    const exercises = routine.exercises.map((item, position) => position === index ? { ...item, set_count: Number(select.value) } : item);
-    if (await saveExercises(exercises)) find(`[data-set-count="${index}"]`)?.focus();
+    pendingCounts = (pendingCounts ?? routine.exercises).map((item, position) => position === index ? { ...item, set_count: Number(select.value) } : item);
+    // Keep the selects mounted and combine edits made during an earlier save.
+    if (busy) return;
+    while (pendingCounts) {
+      const saving = pendingCounts;
+      const saved = await saveExercises(saving, null, { countOnly: true });
+      if (!saved || saving === pendingCounts) pendingCounts = null;
+    }
   });
 
   dialog.showModal();
