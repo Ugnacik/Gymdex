@@ -197,10 +197,13 @@ try {
   check('Settings fills the phone viewport', settingsBounds.x === 0 && settingsBounds.y === 0
     && settingsBounds.width === 390 && settingsBounds.height === 844);
   await screenshot('settings-mobile');
+  await page.selectOption('#settings-theme', 'petal');
   await page.locator('#settings-rest-duration').selectOption('90');
   await page.locator('#close-settings').click();
   await page.reload();
   await page.locator('#open-settings').click();
+  check('Theme survives reload', await page.getAttribute('html', 'data-theme') === 'petal');
+  await page.selectOption('#settings-theme', 'pulse');
   check('Saved 90 second preference survives reload', await page.locator('#settings-rest-duration').inputValue() === '90');
   await page.locator('#close-settings').click();
   await page.locator('#gym-name').fill('Browser Test Gym');
@@ -311,6 +314,17 @@ try {
   await page.locator('.set-form').first().waitFor();
   check('Routine starts with correct empty slots', await page.locator('.set-form').count() === 5
     && await page.locator('.set-form input[name=weight], .set-form input[name=result]').evaluateAll(inputs => inputs.every(input => input.value === '')));
+  await page.click('#open-settings');
+  await page.selectOption('#settings-theme', 'pop');
+  await page.click('#close-settings');
+  const multi = page.locator('.sets-list:has(.set-form + .set-form)').first();
+  const slots = multi.locator('.set-form');
+  await multi.locator('.set-picker button').nth(1).click();
+  check('Pop switches the visible Set', await slots.first().isHidden() && await slots.nth(1).isVisible());
+  await page.click('#open-settings');
+  await page.selectOption('#settings-theme', 'pulse');
+  await page.click('#close-settings');
+  check('Leaving Pop restores every Set', await page.locator('.set-form:visible').count() === 5);
   await page.locator('#open-picker').click();
   await verifyCreateAccessible('Active');
   await verifyMuscleGroupPicker('Active');

@@ -67,6 +67,23 @@ outbox.context = {
 };
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
+const themes = { pulse: "Pulse", pop: "Pop", petal: "Petal Dark", titanium: "Titanium" };
+let theme = "pulse";
+try {
+  const saved = window.localStorage.getItem("gymdex:theme");
+  if (Object.hasOwn(themes, saved)) theme = saved;
+} catch { /* Use the default when browser storage is unavailable. */ }
+
+function applyTheme() {
+  const root = document.documentElement;
+  if (!root) return;
+  root.dataset.theme = theme;
+  const color = document.querySelector('meta[name="theme-color"]');
+  if (color) color.content = window.getComputedStyle(root).getPropertyValue("--canvas").trim();
+  document.querySelectorAll(".sets-list").forEach(list => updateSetPicker(list));
+}
+applyTheme();
+
 const savedRest = readRestSettings();
 const notifications = new PushNotifications({ window, navigator, fetch, now });
 
@@ -514,6 +531,10 @@ function openRoutinesScreen() {
 }
 
 function renderWorkout() {
+  // Keep Pop on the same Sets when sync replaces temporary ids and rebuilds the forms.
+  const visibleSets = theme === "pop"
+    ? new Set([...document.querySelectorAll(".set-form:not([hidden])")].map(formSetId))
+    : null;
   const workout = state.data.active_workout;
   const entries = state.data.workout_exercises;
   const stale = state.askStillTraining || (elapsedMinutes(workout) > STALE_WORKOUT_MINUTES && !staleWorkoutDismissed(workout.id));
@@ -566,6 +587,10 @@ function renderWorkout() {
     else state.collapsedExercises.add(id);
   }));
   document.querySelectorAll(".set-form").forEach(bindSet);
+  if (visibleSets) document.querySelectorAll(".sets-list").forEach(list => {
+    const selected = [...list.querySelectorAll(".set-form")].find(form => visibleSets.has(formSetId(form)));
+    updateSetPicker(list, selected);
+  });
   document.querySelectorAll("details.note").forEach(bindNoteToggle);
   document.querySelectorAll("[data-note-target]").forEach(bindNote);
   document.querySelectorAll("[data-add-set]").forEach((button) => button.addEventListener("click", () => addSet(button)));
@@ -827,6 +852,11 @@ function openSettings() {
   dialog.setAttribute("aria-labelledby", "settings-title");
   dialog.innerHTML = `<main class="shell">
     <header class="settings-header"><button type="button" class="secondary" id="close-settings" autofocus>Back to ${state.data.active_workout ? "workout" : "start"}</button><h1 id="settings-title">Settings</h1></header>
+    <section class="settings-card">
+      <label class="field">Theme<select id="settings-theme">
+        ${Object.entries(themes).map(([key, name]) => `<option value="${key}" ${theme === key ? "selected" : ""}>${name}</option>`).join("")}
+      </select></label>
+    </section>
     <section class="settings-card" aria-labelledby="settings-rest-title">
       <div class="rest-heading"><div class="rest-title"><h2 id="settings-rest-title">Rest timer</h2><p class="rest-caption">Start after each completed set</p></div>
         <label class="rest-switch"><input id="settings-rest-enabled" type="checkbox" role="switch" aria-label="Enable rest timer" ${state.restEnabled ? "checked" : ""} /></label></div>
@@ -845,6 +875,12 @@ function openSettings() {
   document.body.append(dialog);
   dialog.addEventListener("close", () => dialog.remove());
   dialog.querySelector("#close-settings").addEventListener("click", () => dialog.close());
+  dialog.querySelector("#settings-theme").addEventListener("change", event => {
+    theme = event.target.value;
+    applyTheme();
+    try { window.localStorage.setItem("gymdex:theme", theme); }
+    catch { showToast("Theme changed for this page only."); }
+  });
   dialog.querySelector("#settings-rest-enabled").addEventListener("change", (event) => setRestEnabled(event.target.checked));
   dialog.querySelector("#settings-rest-duration").addEventListener("change", (event) => setRestDuration(Number(event.target.value)));
   bindPushSettings(dialog);
@@ -2669,7 +2705,7 @@ async function chooseSetType(form) {
   else form.elements.set_type.value = picked ?? "";
   saveSetForm(form);
   const list = form.closest(".sets-list");
-  renderSets(entry, list);
+  renderSets(entry, list, set.id);
   [...list.querySelectorAll(".set-form")].find((item) => formSetId(item) === set.id)?.querySelector("[data-set-type]")?.focus();
 }
 
@@ -2699,10 +2735,41 @@ function recordSides(input) {
   renderSets(entry, list);
 }
 
+// Pop switches between the original forms so drafts and validation stay attached.
+function updateSetPicker(list, selected) {
+  list.querySelector(".set-picker")?.remove();
+  const forms = [...list.querySelectorAll(".set-form")];
+  const active = selected || forms.find(form => !form.elements.completed.checked) || forms.at(-1);
+  const showPicker = theme === "pop" && forms.length > 1;
+  for (const form of forms) form.hidden = showPicker && form !== active;
+  if (!showPicker) return;
+
+  const picker = document.createElement("div");
+  picker.className = "set-picker";
+  forms.forEach(form => {
+    const button = document.createElement("button");
+    button.type = "button";
+    const done = form.elements.completed.checked;
+    button.textContent = (done ? "✓ " : "") + form.querySelector(".set-marker").textContent;
+    button.setAttribute("aria-label", form.dataset.setLabel + (done ? ", completed" : ""));
+    button.setAttribute("aria-pressed", String(form === active));
+    button.addEventListener("click", () => {
+      updateSetPicker(list, form);
+      list.querySelector('.set-picker [aria-pressed="true"]').focus({ preventScroll: true });
+    });
+    picker.append(button);
+  });
+  list.prepend(picker);
+}
+
 // Re-render a Workout Exercise's sets from state; drafts are keyed by set id and restored by bindSet.
-function renderSets(entry, list) {
+function renderSets(entry, list, selectedId) {
   list.innerHTML = entry.sets.map((set, index) => renderSet(entry, set, index)).join("");
   list.querySelectorAll(".set-form").forEach(bindSet);
+  if (theme === "pop") {
+    const selected = selectedId && list.querySelector(`[data-set-id="${selectedId}"]`);
+    updateSetPicker(list, selected);
+  }
   syncSidesSwitch(entry);
 }
 
@@ -2817,6 +2884,10 @@ function bindSet(form) {
       form.elements.result.focus();
     } else if (state.restEnabled && done) state.restTimer.start();
     form.requestSubmit();
+    if (theme === "pop") {
+      const advance = done && form.checkValidity();
+      updateSetPicker(form.parentElement, advance ? undefined : form);
+    }
   });
   form.querySelector(".set-retry").addEventListener("click", () => {
     if (state.editor.busy || !form.reportValidity()) return;
@@ -2924,6 +2995,7 @@ function showInvalidSet(blocked) {
   const note = form ? null : document.querySelector('[data-note-target][data-dirty="true"]');
   if (form) {
     for (let parent = form.parentElement; parent; parent = parent.parentElement) if (parent.tagName === "DETAILS") parent.open = true;
+    if (theme === "pop") updateSetPicker(form.parentElement, form);
     form.scrollIntoView({ block: "center" });
     form.reportValidity();
   } else if (note) {
@@ -2945,6 +3017,7 @@ function addSet(button) {
   const list = button.closest(".exercise-entry").querySelector(".sets-list");
   list.insertAdjacentHTML("beforeend", renderSet(entry, set, entry.sets.length - 1));
   bindSet(list.lastElementChild);
+  if (theme === "pop") updateSetPicker(list, list.lastElementChild);
   syncSidesSwitch(entry);
   list.lastElementChild.elements.weight.focus();
 }
