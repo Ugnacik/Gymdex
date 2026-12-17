@@ -947,9 +947,3 @@ copies those details into the workout record so old workouts do not change when
 the gym configuration is edited later. Edit manufacturer / machine on the active workout
 updates that copy and the configuration it refers to. A routine refers to a gym's configurations
 and stores only their order and set counts.
-
-## Architecture
-
-A short overview of the process, database, client, and deploy layout is in
-[docs/architecture.md](docs/architecture.md). Product decisions live in
-[docs/adr/](docs/adr/). Domain terms are in [CONTEXT.md](CONTEXT.md).

@@ -117,7 +117,7 @@ MUSCLE_GROUPS = (
     "Glutes", "Quadriceps", "Hamstrings", "Calves",
 )
 
-# Intentional training targets, rather than incidental muscle involvement (see CONTEXT.md).
+# Intentional training targets, rather than incidental muscle involvement.
 STARTER_MUSCLE_GROUPS = {
     ("Bench Press", "Standard"): ("Chest",),
     ("Bench Press", "Incline"): ("Chest",),
@@ -242,7 +242,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     if version < 4:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            # archived_at is NULL for items offered for new Workouts; see "Archived" in CONTEXT.md.
+            # archived_at is NULL for items offered for new Workouts.
             for table in ("gyms", "gym_exercise_profiles", "exercise_variations"):
                 columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
                 if "archived_at" not in columns:
@@ -268,7 +268,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     if version < 5:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            # A Routine (see CONTEXT.md) belongs to one Gym and lists Exercise Configurations
+            # A Routine belongs to one Gym and lists Exercise Configurations
             # with a set count. Deleting a never-used Gym or Configuration removes it from
             # routines; archived ones stay listed and are skipped when a Routine starts.
             connection.execute("""CREATE TABLE IF NOT EXISTS routines (
@@ -315,7 +315,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     if version < 7:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            # Effort (see CONTEXT.md) stays NULL until recorded, so existing sets have none.
+            # Effort stays NULL until recorded, so existing sets have none.
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(workout_sets)")}
             if "effort" not in columns:
                 connection.execute(
@@ -326,7 +326,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     if version < 8:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            # A Set's Side (see CONTEXT.md) stays NULL for sets that worked both sides.
+            # A Set's Side stays NULL for sets that worked both sides.
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(workout_sets)")}
             if "side" not in columns:
                 connection.execute(
@@ -336,7 +336,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     if version < 9:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            # A Set's Set Type (see CONTEXT.md) stays NULL for working sets.
+            # A Set's Set Type stays NULL for working sets.
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(workout_sets)")}
             if "set_type" not in columns:
                 connection.execute(
@@ -1011,9 +1011,6 @@ def repeat_workout(connection: sqlite3.Connection, workout_id: int) -> dict[str,
         )
 
 
-# Routines: saved plans of Exercise Configurations with a set count, for one Gym (see
-# CONTEXT.md and docs/adr/0002-routines.md). They store no weights or reps: starting one
-# adds blank set slots, and "Last workout" references come from bootstrap as usual.
 
 ROUTINE_MAX_EXERCISES = 50
 ROUTINE_MAX_SETS = 20
@@ -1551,7 +1548,7 @@ def change_workout_exercise_configuration(
     """Switch an Active Workout's Workout Exercise to another Exercise Configuration of its
     Variation, such as the machine actually used. Its sets and note stay as they are.
 
-    The previous Configuration is deleted once nothing uses it (see "Archived" in CONTEXT.md):
+    The previous Configuration is deleted once nothing uses it:
     no Workout Exercise and no Routine. A mistaken machine then does not linger in Recent.
     """
     with connection:
@@ -2079,7 +2076,7 @@ def delete_set(connection: sqlite3.Connection, set_id: int) -> dict[str, Any]:
 
 # Manage: rename, remove and restore the items new Workouts are built from. Removing
 # deletes a never-used item and archives a used one. An item is used when a surviving
-# Workout, active or completed, refers to it (see "Archived" in CONTEXT.md).
+# Workout, active or completed, refers to it.
 # Each kind of item registers its rules in MANAGED_KINDS; rename_item, remove_item and
 # restore_item are the only entry points and apply them in one transaction.
 
@@ -2274,7 +2271,7 @@ def _rename_variation(connection: sqlite3.Connection, variation_id: int, name: o
         "SELECT exercise_id FROM exercise_variations WHERE id = ?", (variation_id,)
     ).fetchone()["exercise_id"]
     require_free_variation_name(connection, exercise_id, clean_name, variation_id)
-    # Workout Exercises keep the name they were recorded with (see CONTEXT.md).
+    # Workout Exercises keep the name they were recorded with.
     connection.execute("UPDATE exercise_variations SET name = ? WHERE id = ?", (clean_name, variation_id))
 
 
@@ -2323,7 +2320,7 @@ def _rename_exercise(connection: sqlite3.Connection, exercise_id: int, name: obj
     ).fetchone()
     if taken:
         raise RuntimeError(f"An exercise named {taken['name']} already exists.")
-    # Workout Exercises keep the name they were recorded with (see CONTEXT.md).
+    # Workout Exercises keep the name they were recorded with.
     connection.execute("UPDATE exercises SET name = ? WHERE id = ?", (clean_name, exercise_id))
 
 
