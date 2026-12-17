@@ -716,9 +716,11 @@ function weightStepKey(entry, gymId = state.data.active_workout.gym_id) {
 
 function weightStep(entry, gymId) {
   try {
-    const step = Number(window.localStorage.getItem(weightStepKey(entry, gymId)));
-    return weightSteps.includes(step) ? step : 0;
-  } catch { return 0; }
+    const saved = window.localStorage.getItem(weightStepKey(entry, gymId));
+    if (saved === null) return 2.5;
+    const step = Number(saved);
+    return step === 0 || weightSteps.includes(step) ? step : 2.5;
+  } catch { return 2.5; }
 }
 
 function weightButtons(step, name) {
@@ -779,8 +781,7 @@ function openExerciseMenu(entryId) {
     const select = event.currentTarget;
     const key = weightStepKey(entry);
     try {
-      if (select.value === "0") window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, select.value);
+      window.localStorage.setItem(key, select.value);
     } catch {
       select.value = String(weightStep(entry));
       return showToast("Weight buttons could not be saved on this phone.");
