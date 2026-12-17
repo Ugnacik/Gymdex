@@ -72,12 +72,29 @@ export function followVisualViewport({ window, document }) {
     touching = false;
     if (pending) update();
   }
+  // Select after the first tap places the caret. A second tap can edit one digit.
+  let replaceOnTap;
   document.addEventListener("pointerdown", event => {
+    replaceOnTap = null;
+    const field = event.target;
+    if (event.pointerType === "touch" && field.matches(".set-inputs input[name=weight], .set-inputs input[name=result]")) {
+      if (field !== document.activeElement) replaceOnTap = field;
+      else if (field.selectionStart === 0 && field.selectionEnd === field.value.length) {
+        // Release the selection before the browser handles a tap inside it.
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+    }
     touching = true;
     // Adjusting this Set should not dismiss the keyboard between taps.
     const button = event.target?.closest?.("[data-weight-delta], .fill-previous");
     if (button?.form && document.activeElement?.form === button.form &&
         document.activeElement.matches("input[name=weight], input[name=result]")) event.preventDefault();
+  }, true);
+  document.addEventListener("click", event => {
+    if (replaceOnTap && event.target === replaceOnTap && document.activeElement === replaceOnTap) {
+      replaceOnTap.select();
+    }
+    replaceOnTap = null;
   }, true);
   document.addEventListener("pointerup", release, true);
   document.addEventListener("pointercancel", release, true);
