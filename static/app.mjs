@@ -68,7 +68,7 @@ outbox.context = {
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const themes = { pulse: "Pulse", pop: "Pop", "pop-dark": "Pop Dark", petal: "Petal Dark", titanium: "Titanium" };
-let theme = "pulse";
+let theme = "pop";
 try {
   const saved = window.localStorage.getItem("gymdex:theme");
   if (Object.hasOwn(themes, saved)) theme = saved;
@@ -2768,6 +2768,7 @@ function recordSides(input) {
 
 // Pop switches between the original forms so drafts and validation stay attached.
 function updateSetPicker(list, selected) {
+  if (!list) return;
   list.querySelector(".set-picker")?.remove();
   const forms = [...list.querySelectorAll(".set-form")];
   const active = selected || forms.find(form => !form.elements.completed.checked) || forms.at(-1);
