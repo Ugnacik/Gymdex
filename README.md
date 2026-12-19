@@ -382,8 +382,8 @@ the weight. For Assisted variations, **+** increases the counterweight. The
 same buttons appear when correcting a set in History.
 
 Each exercise's **⋯** button, beside its done count, opens a sheet with the
-tracking hint, **Record sides**, **Weight buttons**, **View progress**, **Replace exercise**,
-**Reorder exercises**, **Add note** (while the exercise has none) and, last,
+tracking hint, **Record sides**, **Weight buttons**, **View progress**,
+**Change variation**, **Replace exercise**, **Reorder exercises**, **Add note** (while the exercise has none) and, last,
 **Remove exercise**. **Remove exercise** deletes the exercise with all its sets
 after confirmation, and also discards any unsaved drafts for its sets and note
 on this phone.
@@ -399,6 +399,13 @@ come from the last workout with the new configuration. Choosing an archived
 configuration's details restores it. The previous configuration is deleted when
 no workout and no routine uses it any more, so a mistaken machine does not stay
 under Recent. Edit manufacturer / machine is only on the active workout, not in history.
+
+**Change variation**, in the ⋯ sheet, switches the exercise to another variation of
+the same exercise, or to a new one you name there, such as Archer for Pull Up. A
+new variation gets the current one's tracking, equipment, Muscle Groups and
+Assisted setting, and creating it needs a connection. The exercise keeps its note,
+sets and machine; equipment is asked for only when the chosen variation does not
+offer the current one. Values are cleared only as for **Replace exercise**.
 
 **Replace exercise**, in the ⋯ sheet, swaps the exercise for another one, chosen
 from Recent, the catalog, or a new custom exercise, and keeps its note and set

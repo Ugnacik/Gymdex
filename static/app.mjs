@@ -774,6 +774,7 @@ function openExerciseMenu(entryId) {
     </label>
     <div class="exercise-menu">
       ${entry.variation_id ? `<button type="button" class="exercise-menu-item" data-active-progress="${entry.variation_id}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}
+      <button type="button" class="exercise-menu-item" data-change-variation="${entry.id}" aria-label="Change variation of ${name}">Change variation</button>
       <button type="button" class="exercise-menu-item" data-replace-exercise="${entry.id}" aria-label="Replace ${name}">Replace exercise</button>
       <button type="button" class="exercise-menu-item" data-reorder-exercises="${entry.id}" ${count < 2 ? "disabled" : ""}>Reorder exercises</button>
       ${hasNote ? "" : `<button type="button" class="exercise-menu-item" data-add-note="${entry.id}" aria-label="Add note for ${name}">Add note</button>`}
@@ -800,7 +801,7 @@ function openExerciseMenu(entryId) {
   });
   // Every other choice closes the sheet first; the card's ⋯ button gets focus back.
   sheet.addEventListener("click", (event) => {
-    const action = event.target.closest?.("[data-active-progress], [data-replace-exercise], [data-reorder-exercises], [data-add-note], [data-remove-exercise]");
+    const action = event.target.closest?.("[data-active-progress], [data-change-variation], [data-replace-exercise], [data-reorder-exercises], [data-add-note], [data-remove-exercise]");
     if (!action || action.disabled) return;
     closePicker(back);
     return exerciseAction(action);
@@ -822,6 +823,7 @@ function exerciseAction(button) {
   if (data.exerciseMore) return openExerciseMenu(Number(data.exerciseMore));
   if (data.reorderExercises) return openWorkoutReorder(Number(data.reorderExercises));
   if (data.removeExercise) return removeExercise(Number(data.removeExercise));
+  if (data.changeVariation) return changeVariation(Number(data.changeVariation));
   if (data.replaceExercise) return replaceExercise(Number(data.replaceExercise));
   if (data.changeMachine) return changeMachine(Number(data.changeMachine));
   if (data.addNote) return addExerciseNote(Number(data.addNote));
@@ -2495,7 +2497,7 @@ function renderConfiguration(change = null) {
   const item = state.selectedExercise;
   const replacing = !change && state.pickerReplace;
   const submitLabel = change ? "Save"
-    : replacing ? "Replace exercise"
+    : replacing ? (replacing.variation ? "Change variation" : "Replace exercise")
       : state.pickerContext ? "Add to routine" : "Add exercise";
   sheet.innerHTML = `
     <div class="sheet-handle" aria-hidden="true"></div>
@@ -2509,7 +2511,7 @@ function renderConfiguration(change = null) {
       <div class="field choice-field" id="machine-label-field"></div>
       <button class="primary accent" type="submit">${submitLabel}</button>
     </form>`;
-  document.querySelector("#back-to-picker")?.addEventListener("click", () => renderPicker());
+  document.querySelector("#back-to-picker")?.addEventListener("click", () => replacing?.variation ? renderVariations() : renderPicker());
   document.querySelector("#close-picker").addEventListener("click", () => closePicker(change?.focus || replacing?.focus));
   document.querySelectorAll("[data-equipment]").forEach((button) => button.addEventListener("click", () => {
     state.selectedEquipment = button.dataset.equipment;
@@ -2532,6 +2534,17 @@ function renderConfiguration(change = null) {
 // Replace an Active Workout's Workout Exercise with another Variation while keeping its note
 // and set slots. Finished workouts are refused by the server.
 async function replaceExercise(entryId) {
+  if (await prepareReplace(entryId)) renderPicker();
+}
+
+// Change variation is a replace within the same Exercise.
+async function changeVariation(entryId) {
+  if (!await prepareReplace(entryId)) return;
+  state.pickerReplace.variation = true;
+  renderVariations();
+}
+
+async function prepareReplace(entryId) {
   const entry = state.data.workout_exercises.find((item) => item.id === outbox.resolve(entryId));
   if (!entry || !state.editor || state.editor.busy || state.pickerContext) return;
   try {
@@ -2542,7 +2555,61 @@ async function replaceExercise(entryId) {
   state.selectedEquipment = null;
   state.pickerQuery = "";
   state.pickerMuscleGroup = "";
-  renderPicker();
+  return true;
+}
+
+// The Exercise's Variations, and a name field that creates one like the current Variation.
+function renderVariations() {
+  const replacing = state.pickerReplace;
+  const { entry } = replacing;
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const variations = state.picker.catalog.filter((item) => same(item.exercise_name, entry.exercise_name));
+  const current = variations.find((item) => item.id === entry.variation_id);
+  openSheet(`
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header"><h2 id="picker-title">Change variation</h2><button class="text-button" id="close-picker">Cancel</button></div>
+    <p>${escapeHtml(exerciseDisplayName(entry))} keeps its note and sets.</p>
+    <div class="equipment-grid">${variations.map((item) => `<button type="button" class="equipment-option" data-choose-variation="${item.id}" aria-pressed="${item === current}">${escapeHtml(item.variation_name)}</button>`).join("")}</div>
+    <form id="variation-form">
+      <label class="field">New variation<input name="variation_name" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="e.g. Archer" required /></label>
+      <p class="field-help">Gets the same tracking, equipment and Muscle Groups as ${escapeHtml(entry.variation_name)}.</p>
+      <button class="primary accent" type="submit">Add and use</button>
+    </form>`);
+  const sheet = document.querySelector("#picker .sheet");
+  const choose = (item, control) => {
+    if (item.id === entry.variation_id) return closePicker(replacing.focus);
+    // Equipment the Variation is not used with has to be chosen again.
+    if (!item.equipment.includes(entry.equipment)) return chooseExercise(item.id);
+    return saveReplacedExercise({ variation_id: item.id, equipment: entry.equipment,
+      manufacturer: entry.manufacturer ?? "", label: entry.label ?? "" }, control);
+  };
+  sheet.querySelector("#close-picker").addEventListener("click", () => closePicker(replacing.focus));
+  sheet.querySelector(".equipment-grid").addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-choose-variation]");
+    if (button) return choose(variations.find((item) => item.id === Number(button.dataset.chooseVariation)), button);
+  });
+  sheet.querySelector("#variation-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('[type="submit"]');
+    const name = form.elements.variation_name.value.split(/\s+/).filter(Boolean).join(" ");
+    if (submit.disabled || !name) return;
+    const existing = variations.find((item) => same(item.variation_name, name));
+    if (existing) return choose(existing, submit);
+    submit.disabled = true;
+    try {
+      const created = await api("/api/exercises", { method: "POST", body: JSON.stringify({
+        name: entry.exercise_name, variation_name: name, tracking_type: entry.tracking_type,
+        equipment: current?.equipment.includes(entry.equipment) ? current.equipment : [entry.equipment, ...(current?.equipment ?? [])],
+        assisted: Boolean(entry.assisted), muscle_groups: current?.muscle_groups ?? [],
+      }) });
+      state.picker.catalog.push(created);
+      variations.push(created);
+      // The sheet may have been closed, or opened for another exercise, while this was created.
+      if (state.pickerReplace === replacing) await choose(created, submit);
+    } catch (error) { showToast(error.message); }
+    finally { submit.disabled = false; }
+  });
 }
 
 // One replace at a time: every choice in the sheet stays disabled until it settles. A choice that
@@ -2577,7 +2644,8 @@ async function saveReplacedExercise(choice, control = null) {
     render();
     document.querySelector(focus)?.focus({ preventScroll: true });
     const name = exerciseDisplayName(replacement);
-    showToast(clears && logged ? `Replaced with ${name}. Cleared set values that no longer match.` : `Replaced with ${name}.`);
+    const done = replacing.variation ? "Changed to" : "Replaced with";
+    showToast(clears && logged ? `${done} ${name}. Cleared set values that no longer match.` : `${done} ${name}.`);
   } catch (error) {
     showToast(error.message);
   } finally {

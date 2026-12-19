@@ -1113,6 +1113,43 @@ test('Replace exercise in an Active Workout picks another Variation, keeps the c
   assert.match(app.nodes['#toast'].textContent, /Replaced with Front Plank\. Cleared set values that no longer match\./);
 });
 
+test('Change variation creates a named Variation like the current one and keeps the sets and machine', async () => {
+  const entry = { ...structuredClone(legPressEntry), sets: [{ id: 2, position: 1, weight: 100, result: 8, effort: null, completed: true }] };
+  const app = await harness(storage(), { workout_exercises: [entry] });
+  const { sheetNodes, choose } = await openExerciseMenu(app, 3);
+  const submit = node();
+  const form = Object.assign(node(), { elements: { variation_name: { value: '  Narrow  stance ' } }, querySelector: () => submit });
+  Object.assign(sheetNodes, { '.equipment-grid': node(), '#variation-form': form });
+  const requests = [];
+  let refuse = true;
+  app.env.fetch = async (url, options = {}) => {
+    requests.push([`${options.method ?? 'GET'} ${url}`, options.body && JSON.parse(options.body)]);
+    if (url.startsWith('/api/catalog')) return response(structuredClone(suggestionCatalog));
+    if (url === '/api/exercises' && refuse) return response({ error: 'Refused' }, 400);
+    if (url === '/api/exercises') return response({ id: 40, exercise_name: 'Leg Press', variation_name: 'Narrow stance',
+      tracking_type: 'repetitions', assisted: 0, equipment: ['Sled', 'Machine'], muscle_groups: [] }, 201);
+    throw new Error('Offline');
+  };
+  await choose('[data-change-variation]', { changeVariation: '3' });
+  const html = app.nodes['#picker'].innerHTML;
+  assert.deepEqual([...html.matchAll(/data-choose-variation="(\d+)" aria-pressed="(\w+)"/g)].map((match) => [match[1], match[2]]),
+    [['16', 'false'], ['17', 'true']], 'only this Exercise, with the current Variation marked');
+  const send = () => form.events.submit({ preventDefault() {}, currentTarget: form });
+  await send();
+  assert.ok(app.nodes['#picker'], 'a refused creation keeps the sheet open');
+  assert.equal(submit.disabled, false);
+  refuse = false;
+  await send();
+  for (let i = 0; i < 10; i += 1) await settle();
+  assert.deepEqual(requests.slice(2), [
+    ['POST /api/exercises', { name: 'Leg Press', variation_name: 'Narrow stance', tracking_type: 'repetitions',
+      equipment: ['Sled', 'Machine'], assisted: false, muscle_groups: [] }],
+    ['PUT /api/workouts/1/exercises/3/replace', { variation_id: 40, equipment: 'Machine', manufacturer: 'Cybex', label: '' }]]);
+  assert.match(app.nodes['#app'].innerHTML, /Narrow stance Leg Press/);
+  assert.match(app.nodes['#app'].innerHTML, /value="100"/, 'the logged values stay');
+  assert.equal(app.nodes['#toast'].textContent, 'Changed to Narrow stance Leg Press.');
+});
+
 test('Replace from Recent asks before clearing, shows the replacement at once and sends it once', async () => {
   const entry = { ...structuredClone(legPressEntry), sets: [{ id: 2, position: 1, weight: 100, result: 8, effort: '2', completed: true }] };
   const app = await harness(storage(), { workout_exercises: [entry] });
@@ -1813,7 +1850,7 @@ test('each exercise card has a ⋯ sheet with its tracking, sides, progress, rep
   const press = await openExerciseMenu(app, 3);
   assert.match(press.html, /<h2 id="picker-title">Bench Press<\/h2>/);
   const items = [...press.html.matchAll(/class="exercise-menu-item[^"]*"[^>]*>([^<]+)</g)].map((match) => match[1]);
-  assert.deepEqual(items, ['View progress', 'Replace exercise', 'Reorder exercises', 'Add note', 'Remove exercise']);
+  assert.deepEqual(items, ['View progress', 'Change variation', 'Replace exercise', 'Reorder exercises', 'Add note', 'Remove exercise']);
   assert.match(press.html, /Repetitions\. Weight is optional\.[\s\S]*?data-record-sides="3" aria-label="Record sides for Bench Press"/);
   assert.match(press.html, /class="exercise-menu-item danger" data-remove-exercise="3" aria-label="Remove Bench Press">Remove exercise/);
   app.nodes['#picker'].close();
