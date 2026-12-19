@@ -1032,6 +1032,34 @@ try {
     return entry.equipment === 'Dumbbell' && entry.sets[0].weight === 45.5 && entry.sets[1].result === 7;
   }));
 
+  // Change variation: a name makes a new Variation with the same equipment and keeps the sets.
+  const openVariations = async card => {
+    await card.locator('[data-exercise-more]').click();
+    await sheetSettled();
+    await screenshot('review-exercise-menu');
+    await page.locator('#picker [data-change-variation]').click();
+    await page.locator('#picker-title', { hasText: 'Change variation' }).waitFor();
+    await sheetSettled();
+  };
+  const beforeChange = (await read('/api/bootstrap')).workout_exercises.find(item => item.exercise_name === 'Bench Press');
+  await openVariations(bench);
+  await screenshot('review-change-variation');
+  await page.locator('#variation-form input').fill('Smoke Archer');
+  await page.locator('#variation-form button[type=submit]').click();
+  await page.locator('#picker').waitFor({ state: 'detached' });
+  await screenshot('review-change-variation-done');
+  check('A new variation replaces the current one and keeps its sets and equipment', await eventually(async () => {
+    const entry = (await read('/api/bootstrap')).workout_exercises.find(item => item.id === beforeChange.id);
+    return entry.variation_name === 'Smoke Archer' && entry.equipment === beforeChange.equipment
+      && JSON.stringify(entry.sets) === JSON.stringify(beforeChange.sets);
+  }) && await confirmSheet.count() === 0);
+  await openVariations(page.locator(".workout-exercise-card", { has: page.locator(`[data-exercise-more="${beforeChange.id}"]`) }));
+  await page.locator('#picker [data-choose-variation="' + beforeChange.variation_id + '"]').click();
+  await page.locator('#picker').waitFor({ state: 'detached' });
+  check('An existing variation switches in one tap', await eventually(async () =>
+    (await read('/api/bootstrap')).workout_exercises.find(item => item.id === beforeChange.id).variation_id === beforeChange.variation_id));
+  replaceRequests.length = 1;
+
   // Replace with a Duration Variation clears logged values, so it asks first; Keep changes nothing.
   await openReplace(bench);
   await page.locator('#exercise-search').fill('Plank');
