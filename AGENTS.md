@@ -2,6 +2,8 @@ Prioritize fast, one-handed Workout logging on a phone. Keep changes small.
 
 The live app is hosted on wake-pi over Tailscale.
 
+Protect real Workouts.
+
 ## Commits, merges, pushes and deploys
 
 Agents may commit, merge and push without asking me first. Where this
