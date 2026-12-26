@@ -321,6 +321,17 @@ try {
   await page.click('#close-settings');
   const multi = page.locator('.sets-list:has(.set-form + .set-form)').first();
   const slots = multi.locator('.set-form');
+  const togglePopSides = async () => {
+    await multi.locator('xpath=ancestor::article').locator('[data-exercise-more]').click();
+    await page.locator('#picker [data-record-sides]').click();
+    await page.locator('#close-picker').click();
+  };
+  await togglePopSides();
+  check('Pop spells out the active side', await multi.locator('.current-side:visible').innerText() === 'Right side');
+  await multi.locator('.set-picker button').nth(1).click();
+  check('Pop follows the selected side', await multi.locator('.current-side:visible').innerText() === 'Left side'
+    && await multi.getByRole('button', { name: 'set 2, Left side', exact: true }).getAttribute('aria-pressed') === 'true');
+  await togglePopSides();
   await multi.locator('.set-picker button').nth(1).click();
   check('Pop switches the visible Set', await slots.first().isHidden() && await slots.nth(1).isVisible());
   await page.click('#open-settings');

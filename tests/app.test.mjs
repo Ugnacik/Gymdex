@@ -1574,6 +1574,18 @@ test('Add set shows the copy of the set above at once, then the server creates i
   assert.equal(app.nodes['#sync-status'].textContent, 'Synced');
 });
 
+test('duration sets distinguish the current side from last workout even when untagged', async () => {
+  for (const [side, label] of [[null, 'Both sides'], ['right', 'Right side']]) {
+    const app = await harness(storage(), { workout_exercises: [{ id: 3, exercise_name: 'Front Lever',
+      variation_name: 'One Leg', equipment: 'Bodyweight', tracking_type: 'duration',
+      previous_sets: [{ weight: 0, result: 7, side: 'left' }],
+      sets: [{ id: 2, position: 1, weight: null, result: null, completed: false, side }] }] });
+    const html = app.nodes['#app'].innerHTML;
+    assert.ok(html.includes(`<strong class="current-side">${label}</strong>`));
+    assert.match(html, /Last workout: Left · 0 kg × 7 sec/);
+  }
+});
+
 test('tapping Last workout fills the set and saves it without completing it', async () => {
   const entry = (assisted, previous) => ({ workout_exercises: [{ id: 3, exercise_name: 'Bench Press', variation_name: 'Standard', equipment: 'Barbell',
     assisted, tracking_type: 'repetitions', previous_sets: [previous], sets: [{ id: 2, position: 1, weight: null, result: null, completed: false }] }] });

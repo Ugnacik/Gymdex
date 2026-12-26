@@ -764,7 +764,7 @@ function openExerciseMenu(entryId) {
     <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-header"><h2 id="picker-title">${name}</h2><button class="text-button" id="close-picker">Close</button></div>
     <p class="set-hint exercise-menu-hint">${escapeHtml(trackingHint(entry))}</p>
-    <label class="sides-option"><span>Record sides<small>Tag each set R or L</small></span>
+    <label class="sides-option"><span>Record sides<small>${entry.previous_sets.some(set => set.side) ? "Use last workout’s sides" : "Tag each set R or L"}</small></span>
       <span class="rest-switch"><input type="checkbox" role="switch" data-record-sides="${entry.id}" aria-label="Record sides for ${name}" ${recordsSides(entry) ? "checked" : ""} ${entry.sets.length ? "" : "disabled"} /></span></label>
     <label class="sides-option weight-option"><span>Weight buttons<small>For this setup on this phone</small></span>
       <select aria-label="Weight buttons" id="weight-step">
@@ -2723,10 +2723,11 @@ function renderSet(entry, set, index) {
   // A draft from before Effort existed has no effort key and shows the saved one.
   const effort = draft && "effort" in draft ? draft.effort : set.effort ?? null;
   const side = setSide(set);
+  const showSide = showsSides(entry);
   const setType = setTypeOf(set);
   const label = setLabels(entry.sets.map(setTypeOf))[index];
   const previousText = previous
-    ? `${previous.weight === null ? "" : `${Math.abs(previous.weight)} kg${previous.weight < 0 ? " assistance" : ""} × `}${previous.result} ${unit}${previous.effort ? ` · ${effortText(previous.effort)}` : ""}`
+    ? `${previous.side ? sideText(previous.side) + " · " : ""}${previous.weight === null ? "" : `${Math.abs(previous.weight)} kg${previous.weight < 0 ? " assistance" : ""} × `}${previous.result} ${unit}${previous.effort ? ` · ${effortText(previous.effort)}` : ""}`
     : "";
   return `<form class="set-form${set.completed ? " is-complete" : ""}" data-set-id="${set.id}" data-set-label="${escapeHtml(setName(entry, index, { exercise: false }))}" data-entry-id="${entry.id}" data-assisted="${assisted}">
     <fieldset>
@@ -2735,11 +2736,11 @@ function renderSet(entry, set, index) {
       <input type="hidden" name="side" value="${side ?? ""}" />
       <input type="hidden" name="set_type" value="${setType ?? ""}" />
       <button type="button" class="remove-set" aria-label="Remove ${escapeHtml(name)}"><span aria-hidden="true">×</span></button>
-      <div class="set-top">${previous
+      <div class="set-top">${showSide ? `<strong class="current-side">${sideText(side)} side${side ? "" : "s"}</strong>` : ""}${previous
         ? `<button type="button" class="previous-set fill-previous" data-previous-weight="${previous.weight ?? ""}" data-previous-result="${previous.result}" aria-label="Fill ${escapeHtml(name)} from last workout: ${escapeHtml(previousText)}">Last workout: ${escapeHtml(previousText)}</button>`
         : ""}</div>
       <div class="set-inputs">
-        ${renderSetMarker(name, label, setType, recordsSides(entry) ? side : undefined)}
+        ${renderSetMarker(name, label, setType, showSide ? side : undefined)}
         <label>${assisted ? "Assist kg" : "kg"} <input name="weight" type="text" inputmode="decimal" pattern="${WEIGHT_PATTERN}" autocomplete="off" title="A number such as 62.5 or 62,5" aria-label="${escapeHtml(name)} ${assisted ? "assistance" : "weight"} in kilograms" value="${set.weight === null ? "" : Math.abs(set.weight)}" /></label>
         <label>${unit === "sec" ? "Sec" : "Reps"} <input name="result" type="number" inputmode="numeric" min="1" max="1000000" step="1" aria-label="${escapeHtml(name)} ${unit}" value="${set.result ?? ""}" ${set.completed ? "required" : ""} /></label>
         ${renderEffortButton(entry, name, effort)}
@@ -2792,7 +2793,7 @@ async function chooseSetType(form) {
   const current = form.elements.set_type.value || null;
   const side = form.elements.side.value;
   // Both takes one set back to both sides without turning Record sides off for the others.
-  const sides = recordsSides(entry) ? ["", ...SIDES].map((value) => ({ value: `side:${value}`,
+  const sides = showsSides(entry) ? ["", ...SIDES].map((value) => ({ value: `side:${value}`,
     label: value ? `${sideText(value)} side` : "Both sides", wide: true })) : [];
   const picked = await choose(setName(entry, entry.sets.indexOf(set)), {
     choices: [...[null, ...SET_TYPES].map((value) => ({ value, label: setTypeText(value), wide: true })), ...sides],
@@ -2813,6 +2814,11 @@ function recordsSides(entry) {
   return entry.sets.some((set) => setSide(set));
 }
 
+// An untagged set still needs a visible Both choice when last time was single-sided.
+function showsSides(entry) {
+  return recordsSides(entry) || entry.previous_sets.some(set => set.side);
+}
+
 function saveSetForm(form) {
   form.elements.result.required = form.elements.completed.checked;
   const valid = form.checkValidity();
@@ -2820,15 +2826,18 @@ function saveSetForm(form) {
   if (valid) state.editor.save(form.dataset.setId);
 }
 
-// Record sides gives the sets R, L, R, L… from the top; turning it off returns them to both sides.
 function recordSides(input) {
   const entry = state.data.workout_exercises.find((item) => item.id === outbox.resolve(Number(input.dataset.recordSides)));
   if (!entry || !state.editor || state.editor.busy) { input.checked = !input.checked; return; }
   const list = document.querySelector(`.workout-exercise[data-entry-id="${entry.id}"] .sets-list`);
   if (!list) { input.checked = !input.checked; return; }
   const forms = [...list.querySelectorAll(".set-form")];
+  // Reuse last workout's tags, alternating from the preceding side for blank or extra slots.
+  let next = SIDES[0];
   for (const [index, form] of forms.entries()) {
-    form.elements.side.value = input.checked ? SIDES[index % 2] : "";
+    const side = entry.previous_sets[index]?.side ?? next;
+    next = side === "right" ? "left" : "right";
+    form.elements.side.value = input.checked ? side : "";
     saveSetForm(form);
   }
   renderSets(entry, list);
@@ -2851,7 +2860,8 @@ function updateSetPicker(list, selected) {
     button.type = "button";
     const done = form.elements.completed.checked;
     button.textContent = (done ? "✓ " : "") + form.querySelector(".set-marker").textContent;
-    button.setAttribute("aria-label", form.dataset.setLabel + (done ? ", completed" : ""));
+    const side = form.querySelector(".current-side");
+    button.setAttribute("aria-label", form.dataset.setLabel + (side ? ", " + side.textContent : "") + (done ? ", completed" : ""));
     button.setAttribute("aria-pressed", String(form === active));
     button.addEventListener("click", () => {
       updateSetPicker(list, form);

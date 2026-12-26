@@ -581,7 +581,7 @@ Effort.
 
 For one-arm or one-leg work, open the exercise's **⋯** sheet and turn
 on **Record sides**. Each set's number gets a small **R** (red) or **L** (purple),
-alternating from R. Tap the number to switch the side, and **Add set** takes the
+using last workout’s sides when available, otherwise alternating from R. The current side is shown above the inputs. Tap the number to switch the side, and **Add set** takes the
 other side of the set above. The next workout with that Exercise Configuration starts its
 sets with last time's sides, so "Last workout" compares right with right and
 left with left. Turning the switch off returns the sets to both sides. In
