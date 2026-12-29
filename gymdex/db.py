@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import math
 import sqlite3
 from collections import Counter
@@ -376,7 +375,7 @@ def migrate(connection: sqlite3.Connection) -> None:
     if version < 12:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
-            # Answers to create requests by the phone's request id (see once() in server.py).
+            # Answers to create requests by the phone's request id (see idempotency.once).
             connection.execute("""CREATE TABLE IF NOT EXISTS request_results (
                 route TEXT NOT NULL,
                 request_id TEXT NOT NULL,
@@ -435,29 +434,6 @@ def _recover_routine_names(connection: sqlite3.Connection) -> None:
         name = names.get((workout["gym_id"], profiles))
         if name:
             connection.execute("UPDATE workouts SET routine_name = ? WHERE id = ?", (name, workout["id"]))
-
-
-# A phone's queue can wait offline for days; answers older than this are no longer retried.
-REQUEST_RESULT_DAYS = 30
-
-
-def request_result(connection: sqlite3.Connection, route: str, request_id: str) -> Any:
-    """The answer already given to this request id on this route, or None."""
-    row = connection.execute(
-        "SELECT answer FROM request_results WHERE route = ? AND request_id = ?", (route, request_id),
-    ).fetchone()
-    return json.loads(row[0]) if row else None
-
-
-def remember_request_result(connection: sqlite3.Connection, route: str, request_id: str, answer: Any) -> None:
-    """Record the answer in the caller's transaction, so a retry cannot create a second copy."""
-    connection.execute(
-        "INSERT INTO request_results (route, request_id, answer) VALUES (?, ?, ?)",
-        (route, request_id, json.dumps(answer)),
-    )
-    connection.execute(
-        "DELETE FROM request_results WHERE created_at < datetime('now', ?)", (f"-{REQUEST_RESULT_DAYS} days",),
-    )
 
 
 def rows(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
@@ -1496,7 +1472,7 @@ def add_workout_exercise_in_txn(
     manufacturer: str = "",
     label: str = "",
 ) -> dict[str, Any]:
-    """Insert the Workout Exercise in the caller's transaction (see once() in server.py)."""
+    """Insert the Workout Exercise in the caller's transaction (see idempotency.once)."""
     workout = connection.execute(
         "SELECT id, gym_id FROM workouts WHERE id = ? AND completed_at IS NULL",
         (workout_id,),
@@ -1569,7 +1545,7 @@ def add_recent_profile(
 def add_recent_profile_in_txn(
     connection: sqlite3.Connection, workout_id: int, profile_id: int
 ) -> dict[str, Any]:
-    """Insert from a recent configuration in the caller's transaction (see once() in server.py)."""
+    """Insert from a recent configuration in the caller's transaction (see idempotency.once)."""
     workout = connection.execute(
         "SELECT gym_id FROM workouts WHERE id = ? AND completed_at IS NULL",
         (workout_id,),
@@ -1939,7 +1915,7 @@ def add_set(connection: sqlite3.Connection, exercise_id: int, values: dict | Non
 def add_set_in_txn(
     connection: sqlite3.Connection, exercise_id: int, values: dict | None = None
 ) -> dict[str, Any]:
-    """Append the set in the caller's transaction (see once() in server.py)."""
+    """Append the set in the caller's transaction (see idempotency.once)."""
     values = {key: values[key] for key in ("weight", "result", "side", "set_type") if key in (values or {})}
     if values:
         weight, result, _ = validate_set_values(
@@ -2091,7 +2067,7 @@ def add_completed_set(
 def add_completed_set_in_txn(
     connection: sqlite3.Connection, workout_id: int, exercise_id: int
 ) -> dict[str, Any]:
-    """Append the history set in the caller's transaction (see once() in server.py)."""
+    """Append the history set in the caller's transaction (see idempotency.once)."""
     _require_completed_id(workout_id, exercise_id)
     if not connection.execute(
         """SELECT 1 FROM workout_exercises e JOIN workouts w ON w.id = e.workout_id

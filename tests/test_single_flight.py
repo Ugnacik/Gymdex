@@ -5,6 +5,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from gymdex import db
 from gymdex.server import GymdexHandler
@@ -65,8 +66,27 @@ class AddExerciseOnceTests(unittest.TestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(self.count(), 1)
-        self.assertEqual({status for status, _ in results}, {201})
-        self.assertEqual(len({data['id'] for _, data in results}), 1)
+        self.assertEqual(len(results), 7)
+        self.assertEqual(results[0][0], 201)
+        self.assertEqual(results, [results[0]] * 7)
+
+    def test_retry_sees_an_answer_committed_as_it_acquires_the_write_lock(self):
+        # Another connection has written the answer but hasn't committed yet.
+        first = self.add()
+        self.connection.execute(
+            "INSERT INTO request_results(route, request_id, answer) VALUES (?, ?, ?)",
+            (self.route, 'overlap', json.dumps(first[1])))
+
+        # Commit right as the retry starts its transaction, without timing sleeps.
+        def finish_first(statement):
+            if statement.startswith('BEGIN'):
+                self.connection.commit()
+
+        retry = db.connect(self.path)
+        retry.set_trace_callback(finish_first)
+        with patch.object(db, 'connect', return_value=retry):
+            self.assertEqual(self.add('overlap'), first)
+        self.assertEqual(self.count(), 1)
 
     def test_separate_adds_and_requests_without_an_id_still_add_each_time(self):
         self.add('picker-3:curl')
@@ -74,6 +94,24 @@ class AddExerciseOnceTests(unittest.TestCase):
         self.add()
         self.add()
         self.assertEqual(self.count(), 4)
+
+    def test_only_nonempty_string_ids_up_to_512_characters_are_replayed(self):
+        for request_id in ('', 42, 'x' * 513):
+            with self.subTest(request_id=request_id):
+                self.assertNotEqual(self.add(request_id)[1]['id'], self.add(request_id)[1]['id'])
+        self.assertEqual(self.add('x' * 512), self.add('x' * 512))
+
+    def test_new_adds_prune_old_answers_without_removing_workout_data(self):
+        self.add('old')
+        recent = self.add('recent')
+        with self.connection:
+            self.connection.execute(
+                "UPDATE request_results SET created_at = datetime('now', '-31 days') WHERE request_id = 'old'")
+        self.add('new')
+        self.assertEqual(self.add('recent'), recent)
+        self.assertEqual(self.count(), 3)
+        self.assertIsNone(self.connection.execute(
+            "SELECT 1 FROM request_results WHERE request_id = 'old'").fetchone())
 
     def test_a_failed_request_is_not_remembered(self):
         status, _ = self.add('picker-5:curl', equipment='Hovercraft')
