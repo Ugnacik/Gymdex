@@ -26,6 +26,24 @@ export function copiedSetValues(above) {
     side: OTHER_SIDE[above.side] ?? null, set_type: above.set_type ?? null };
 }
 
+// On the phone, both exercises must still exist. At Finish the workout has
+// left the screen, and only server ids can be sent. A lost Add response can
+// leave two different ids for the same exercise until the queue catches up.
+export function resolvedSupersets(pairs, outbox, entries = null) {
+  const present = entries && new Set(entries.map(entry => entry.id));
+  const used = new Set();
+  const valid = [];
+  for (const pair of pairs) {
+    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    const ids = pair.map(id => outbox.resolve(id));
+    if (ids[0] === ids[1] || ids.some(id => used.has(id))) continue;
+    if (!ids.every(id => present ? present.has(id) : Number.isInteger(id) && id > 0)) continue;
+    valid.push(ids);
+    ids.forEach(id => used.add(id));
+  }
+  return valid;
+}
+
 // Renames an Entry or Set id everywhere in data (a temporary id becoming the server's).
 export function renameId(data, type, from, to) {
   if (type === "entry") {
@@ -213,8 +231,7 @@ export const workoutOps = {
       const body = op.finishedAt ? { finished_at: op.finishedAt } : {};
       // Resolve offline additions only when Finish reaches the front. A discarded addition
       // drops its pair, never the finish or any other exercises.
-      if (op.supersets) body.supersets = op.supersets.map(pair => pair.map(id => outbox.resolve(id)))
-        .filter(pair => pair.every(id => id > 0));
+      if (op.supersets) body.supersets = resolvedSupersets(op.supersets, outbox);
       return { method: "POST", path: `/api/workouts/${op.workoutId}/complete`, body };
     },
   },

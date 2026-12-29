@@ -1,3 +1,5 @@
+const SUPERSETS_KEY = "gymdex:supersets:v1";
+
 // Separate keys keep saving one set from clearing another set's draft.
 export class DraftStore {
   constructor(storage) {
@@ -7,6 +9,7 @@ export class DraftStore {
   }
 
   get error() { return this.failedKeys.size > 0; }
+  get supersetsError() { return this.failedKeys.has(SUPERSETS_KEY); }
 
   read(key) {
     // This page's latest value wins even when storage still contains an older one.
@@ -56,6 +59,18 @@ export class DraftStore {
     return draft && typeof draft.note === "string" ? draft : null;
   }
 
+  // An explicit empty list overrides a routine's pairs. A reused workout id
+  // with a different start time must never pick up the old workout's edits.
+  getSupersets(workout) {
+    const saved = this.read(SUPERSETS_KEY);
+    return saved?.id === workout.id && saved.started === workout.started_at && Array.isArray(saved.pairs)
+      ? saved.pairs : null;
+  }
+
+  putSupersets(workout, pairs) {
+    return this.write(SUPERSETS_KEY, { id: workout.id, started: workout.started_at, pairs });
+  }
+
   put(workoutId, setId, values) {
     const draft = { ...values, revision: `${Date.now()}-${Math.random()}` };
     this.write(this.key(workoutId, setId), draft);
@@ -80,8 +95,9 @@ export class DraftStore {
     }
   }
 
-  removeWorkout(workoutId) {
-    const prefix = `gymdex:draft:v1:${workoutId}:`;
+  removeWorkout(workout) {
+    if (this.getSupersets(workout) !== null) this.erase(SUPERSETS_KEY);
+    const prefix = `gymdex:draft:v1:${workout.id}:`;
     const keys = new Set([...this.memory.keys()].filter((key) => key.startsWith(prefix)));
     try {
       const storage = this.storage();

@@ -1876,6 +1876,25 @@ test('supersets follow exercises across reordering and stay scoped to the curren
   assert.doesNotMatch((await harness(disk, data)).nodes['#app'].innerHTML, /data-partner/);
 });
 
+test('supersets survive a refresh in memory and warn only if their own write failed', async () => {
+  for (const failedKey of ['gymdex:supersets:v1', 'gymdex:workout:v1']) {
+    const disk = storage();
+    const save = disk.setItem;
+    disk.setItem = (key, value) => {
+      if (key === failedKey) throw new Error('Storage full');
+      save(key, value);
+    };
+    const app = await harness(disk, { workout_exercises: [pressEntry, plankEntry] });
+    app.env.choose = async () => 4;
+    await (await openExerciseMenu(app, 3)).choose('[data-superset]', { superset: '3' });
+    assert.match(app.nodes['#sync-status'].textContent, /Phone storage is unavailable/);
+    assert.equal(app.nodes['#toast'].textContent, failedKey === 'gymdex:supersets:v1'
+      ? 'Supersets will last until this page closes.' : '');
+    await app.app.load();
+    assert.match(app.nodes['#app'].innerHTML, /data-partner="4">Superset · Front Plank/);
+  }
+});
+
 test('each exercise card has a ⋯ sheet with its tracking, sides, progress, replace, reorder, note and removal', async () => {
   const app = await harness(storage(), { workout_exercises: [pressEntry, { ...plankEntry, note: 'Elbows under shoulders' }] });
   const html = app.nodes['#app'].innerHTML;

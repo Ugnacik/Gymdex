@@ -296,3 +296,11 @@ test('offline Finish follows synced exercise IDs and omits only discarded pairs'
   assert.deepEqual(body.supersets, [[2, 10], [6, 8]]);
   assert.equal(reopened.outbox.size, 0);
 });
+
+test('Finish keeps disjoint pairs when an offline addition and a server copy turn out to be the same exercise', () => {
+  const { outbox } = opsHarness();
+  const finish = { workoutId: 7, supersets: [[2, -3], [-4, 5], [6, 8], [10, 11]] };
+  outbox.map(-3, 10);
+  outbox.map(-4, 5);
+  assert.deepEqual(workoutOps.finish.request(finish, outbox).body.supersets, [[2, 10], [6, 8]]);
+});

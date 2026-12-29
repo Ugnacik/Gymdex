@@ -341,6 +341,91 @@ const twoExercises = () => ({ active_workout: { id: 1, gym_id: 1 }, gyms: [], wo
 const echoSets = async (path, options) => options.method === 'PUT' && path.startsWith('/api/sets/')
   ? { id: Number(path.split('/').pop()), ...JSON.parse(options.body) } : { ok: true };
 
+test('unpairing a planned superset survives reload and sends an explicit empty list on Finish', async () => {
+  const plan = twoExercises();
+  for (const entry of plan.workout_exercises) entry.superset = 1;
+  const { editor, drafts } = fixture(undefined, structuredClone(plan));
+  assert.equal(editor.partnerOf(3).id, 4);
+  assert.equal(editor.setPartner(4, null), true);
+  const reopened = fixture(drafts, structuredClone(plan));
+  assert.equal(reopened.editor.partnerOf(3), undefined);
+  reopened.env.online = false;
+  await reopened.editor.finish();
+  assert.deepEqual(reopened.editor.outbox.ops.at(-1).supersets, []);
+  assert.equal(drafts.getSupersets(plan.active_workout), null);
+});
+
+test('Done follows valid offline drafts, resting after a round or when the partner is finished', () => {
+  const initial = twoExercises();
+  initial.workout_exercises[0].sets.push(blank(7));
+  const { editor, env } = fixture(undefined, initial);
+  env.online = false;
+  editor.setPartner(3, 4);
+  editor.edit(2, values);
+  editor.edit(5, { ...values, result: '' });
+  assert.deepEqual(editor.nextAfterSet(3), { nextId: 4, rest: false });
+  editor.edit(5, values);
+  assert.deepEqual(editor.nextAfterSet(4), { nextId: 3, rest: true });
+  editor.edit(7, values);
+  assert.deepEqual(editor.nextAfterSet(3), { nextId: 4, rest: false });
+  editor.edit(6, values);
+  assert.deepEqual(editor.nextAfterSet(4), { nextId: null, rest: true });
+});
+
+test('only disjoint pairs of current exercises survive a reload or a stale choice', async () => {
+  const initial = twoExercises();
+  initial.workout_exercises.push({ id: 8, sets: [] });
+  const drafts = new DraftStore(() => disk);
+  drafts.putSupersets(initial.active_workout, [null, [3], [3, 3], [4, 99], [3, 4], [4, 8]]);
+  const { editor } = fixture(drafts, initial);
+  assert.equal(editor.partnerOf(3).id, 4);
+  assert.equal(editor.partnerOf(8), undefined);
+  for (const partner of [3, 4, 8, 99]) assert.equal(editor.setPartner(8, partner), false);
+  assert.equal(await editor.removeExercise(4, () => false), false);
+  assert.equal(editor.partnerOf(3).id, 4);
+  assert.equal(await editor.removeExercise(4), true);
+  assert.equal(editor.setPartner(3, 8), true);
+  assert.equal(editor.partnerOf(8).id, 3);
+  assert.equal(await editor.cancel(), true);
+  assert.equal(drafts.getSupersets({ id: 1 }), null);
+});
+
+test('an exercise can sync while Finish asks, and its pair uses the final id', async () => {
+  const { editor, drafts, env, requests } = fixture();
+  const added = deferred(), confirm = deferred();
+  env.request = path => path.endsWith('/exercises') ? added.promise : { ok: true };
+  const temp = editor.addExercise({ exercise_name: 'Row' }, { variation_id: 8 }).id;
+  assert.equal(editor.setPartner(3, temp), true);
+  const finish = editor.finish(() => confirm.promise);
+  assert.equal(editor.setPartner(3, null), false);
+  added.resolve({ entry: { id: 44, sets: [blank(55)] } });
+  await drain();
+  assert.equal(editor.partnerOf(temp).id, 3);
+  assert.deepEqual(drafts.getSupersets(editor.data.active_workout), [[3, 44]]);
+  confirm.resolve(true);
+  assert.equal(await finish, true);
+  assert.deepEqual(JSON.parse(requests.at(-1).body).supersets, [[3, 44]]);
+});
+
+test('removing a newly synced exercise clears its partner and note under the server id', async () => {
+  const { editor, drafts, env } = fixture();
+  const added = deferred(), confirm = deferred();
+  env.request = () => added.promise;
+  const temp = editor.addExercise({ exercise_name: 'Row' }, { variation_id: 8 }).id;
+  editor.editNote(`exercise:${temp}`, 'Seat 3');
+  const removal = editor.removeExercise(temp, () => confirm.promise);
+  env.online = false;
+  added.resolve({ entry: { id: 44, sets: [blank(55)] } });
+  await drain();
+  assert.equal(editor.setPartner(3, temp), true, 'the choice sheet still knows the temporary id');
+  assert.equal(editor.partnerOf(3).id, 44);
+  confirm.resolve(true);
+  assert.equal(await removal, true);
+  assert.equal(drafts.getNote(1, 'note:exercise:44'), null);
+  assert.deepEqual(drafts.getSupersets(editor.data.active_workout), []);
+  assert.equal(editor.outbox.ops.at(-1).entryId, 44);
+});
+
 test('removing an exercise is immediate, discards its own drafts for good and saves the others after it', async () => {
   const { editor, env, drafts, requests, timers } = fixture(undefined, twoExercises());
   env.request = echoSets;

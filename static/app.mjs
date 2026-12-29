@@ -105,7 +105,6 @@ const state = {
   pickerMuscleGroup: "",
   summary: null,
   collapsedExercises: new Set(),
-  pairs: [],
   lastCompletedId: null,
   // A Workout Exercise whose empty note was just opened from its ⋯ sheet; the next render shows it once.
   addingNote: null,
@@ -782,70 +781,27 @@ function adjustWeight(button) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-// A local edit (even unpairing everything) overrides the starting plan for this workout only.
-const PAIRS_KEY = "gymdex:supersets:v1";
-
-function restorePairs(workout) {
-  state.pairs = [];
-  if (!workout) return;
-  const planned = new Map();
-  for (const entry of state.data.workout_exercises) {
-    if (!entry.superset) continue;
-    if (planned.has(entry.superset)) state.pairs.push([planned.get(entry.superset), entry.id]);
-    else planned.set(entry.superset, entry.id);
-  }
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(PAIRS_KEY));
-    if (saved?.id !== workout.id || saved.started !== workout.started_at || !Array.isArray(saved.pairs)) return;
-    state.pairs = [];
-    const available = new Set(state.data.workout_exercises.map(entry => entry.id));
-    for (const pair of saved.pairs) {
-      if (!Array.isArray(pair) || pair.length !== 2) continue;
-      const [a, b] = pair.map(id => outbox.resolve(id));
-      if (a === b || !available.has(a) || !available.has(b)) continue;
-      state.pairs.push([a, b]);
-      available.delete(a);
-      available.delete(b);
-    }
-  } catch { /* Pairing is optional when storage is unavailable. */ }
-}
-
-function savePairs() {
-  const workout = state.data.active_workout;
-  try {
-    window.localStorage.setItem(PAIRS_KEY, JSON.stringify({
-      id: workout.id, started: workout.started_at, pairs: state.pairs,
-    }));
-  } catch { showToast("Supersets will last until this page closes."); }
-}
-
-function partnerOf(id) {
-  const other = state.pairs.find(pair => pair.includes(id))?.find(value => value !== id);
-  return state.data.workout_exercises.find(entry => entry.id === other);
-}
-
 function supersetLink(entry) {
-  const partner = partnerOf(entry.id);
+  const partner = state.editor.partnerOf(entry.id);
   return partner ? `<button type="button" class="superset-link" data-partner="${partner.id}">Superset · ${escapeHtml(exerciseDisplayName(partner))} ↗</button>` : "";
 }
 
 async function changeSuperset(id) {
-  const entries = state.data.workout_exercises;
-  const partner = partnerOf(id);
-  if (partner) {
-    state.pairs = state.pairs.filter(pair => !pair.includes(id));
-  } else {
-    const choices = entries.flatMap((entry, index) => entry.id === id || partnerOf(entry.id) ? [] : [{
+  const editor = state.editor;
+  if (!editor || editor.busy) return;
+  let picked = null;
+  if (!editor.partnerOf(id)) {
+    const choices = state.data.workout_exercises.flatMap((entry, index) => entry.id === id || editor.partnerOf(entry.id) ? [] : [{
       value: entry.id, wide: true, label: `${index + 1}. ${exerciseDisplayName(entry)} · ${configurationLabel(entry)}`,
     }]);
     if (!choices.length) return showToast("Add another exercise or unpair a superset first.");
-    const picked = await choose("Superset with…", { choices,
+    picked = await choose("Superset with…", { choices,
       hint: "Done switches to the other exercise. Rest starts after both sets." });
-    if (picked === undefined || state.editor?.busy || entries !== state.data.workout_exercises) return;
-    state.pairs.push([outbox.resolve(id), outbox.resolve(picked)]);
+    if (picked === undefined) return;
   }
-  savePairs();
-  renderWorkout();
+  if (!editor.setPartner(id, picked)) return;
+  if (drafts.supersetsError) showToast("Supersets will last until this page closes.");
+  render();
   document.querySelector(`[data-exercise-more="${outbox.resolve(id)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -886,7 +842,7 @@ function openExerciseMenu(entryId) {
       ${entry.variation_id ? `<button type="button" class="exercise-menu-item" data-active-progress="${entry.variation_id}" data-progress-side="${setSide(entry.sets[0] ?? {}) ?? "both"}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}
       <button type="button" class="exercise-menu-item" data-change-variation="${entry.id}" aria-label="Change variation of ${name}">Change variation</button>
       <button type="button" class="exercise-menu-item" data-replace-exercise="${entry.id}" aria-label="Replace ${name}">Replace exercise</button>
-      <button type="button" class="exercise-menu-item" data-superset="${entry.id}" ${count < 2 ? "disabled" : ""}>${partnerOf(entry.id) ? "Unpair superset" : "Superset with…"}</button>
+      <button type="button" class="exercise-menu-item" data-superset="${entry.id}" ${count < 2 ? "disabled" : ""}>${state.editor.partnerOf(entry.id) ? "Unpair superset" : "Superset with…"}</button>
       <button type="button" class="exercise-menu-item" data-reorder-exercises="${entry.id}" ${count < 2 ? "disabled" : ""}>Reorder exercises</button>
       ${hasNote ? "" : `<button type="button" class="exercise-menu-item" data-add-note="${entry.id}" aria-label="Add note for ${name}">Add note</button>`}
       <button type="button" class="exercise-menu-item danger" data-remove-exercise="${entry.id}" aria-label="Remove ${name}">Remove exercise</button>
@@ -2056,7 +2012,6 @@ function openManage() {
 
 function resetEditor() {
   state.editor?.retire();
-  restorePairs(state.data.active_workout);
   state.editor = state.data.active_workout ? new WorkoutEditor({
     data: state.data, drafts, request: api, onChange: syncEditorView, outbox,
     schedule: setTimeout, clear: clearTimeout, online: () => navigator.onLine,
@@ -2070,10 +2025,6 @@ function remapId(type, from, to) {
   if (type === "set" && copiedSets.delete(from)) copiedSets.add(to);
   if (type === "set" && restDue.delete(from)) restDue.add(to);
   if (type === "set" && state.lastCompletedId === from) state.lastCompletedId = to;
-  if (type === "entry" && state.pairs.some(pair => pair.includes(from))) {
-    state.pairs = state.pairs.map(pair => pair.map(id => id === from ? to : id));
-    savePairs();
-  }
   if (type === "entry" && state.collapsedExercises.delete(from)) state.collapsedExercises.add(to);
   // Adding a Set changes just its id. Replacing the focused input here
   // dismisses the iOS keyboard, even when focus is immediately restored.
@@ -2242,7 +2193,7 @@ async function endWorkout(cancel) {
     return confirmed;
   };
   try {
-    const ended = await (cancel ? editor.cancel(confirm) : editor.finish(confirm, state.pairs));
+    const ended = await (cancel ? editor.cancel(confirm) : editor.finish(confirm));
     if (!ended) {
       if (!asked) showInvalidSet(cancel ? "Not canceled yet" : "Not finished yet");
       else origin?.focus();
@@ -2251,7 +2202,6 @@ async function endWorkout(cancel) {
     state.restTimer.stop();
     state.askStillTraining = false;
     forgetWorkoutMarks();
-    try { window.localStorage.removeItem(PAIRS_KEY); } catch { /* Scoped to the ended workout. */ }
     state.summary = summary;
     prepareRoutineName();
     state.selectedGymId = gymId;
@@ -3130,14 +3080,10 @@ function updateLastEffort() {
 
 function afterCompletion(form, typing = false) {
   const id = outbox.resolve(Number(form.dataset.entryId));
-  const entry = state.data.workout_exercises.find(item => item.id === id);
-  const partner = partnerOf(id);
-  const pairedSets = partner ? localSets(partner) : [];
-  const switchPartner = pairedSets.some(set => !set.completed);
-  const count = sets => sets.filter(set => set.completed).length;
+  const { nextId, rest } = state.editor.nextAfterSet(id);
   if (state.restEnabled) {
-    if (switchPartner && count(localSets(entry)) > count(pairedSets)) state.restTimer.stop();
-    else state.restTimer.start();
+    if (rest) state.restTimer.start();
+    else state.restTimer.stop();
   }
   state.lastCompletedId = formSetId(form);
   updateLastEffort();
@@ -3146,10 +3092,10 @@ function afterCompletion(form, typing = false) {
     form.dataset.advanceOnSubmit = "true";
     return;
   }
-  advanceAfterDone(form, id, partner);
+  advanceAfterDone(form, id, nextId);
 }
 
-function advanceAfterDone(form, id, partner) {
+function advanceAfterDone(form, id, nextId) {
   delete form.dataset.advanceOnSubmit;
   if (isPop(theme)) updateSetPicker(form.parentElement);
   const card = form.closest?.(".workout-exercise");
@@ -3158,7 +3104,7 @@ function advanceAfterDone(form, id, partner) {
     state.collapsedExercises.add(id);
     card.querySelector("summary").focus({ preventScroll: true });
   }
-  if (partner && localSets(partner).some(set => !set.completed)) goToPartner(partner.id);
+  if (nextId !== null) goToPartner(nextId);
 }
 
 function bindSet(form) {
@@ -3188,7 +3134,7 @@ function bindSet(form) {
     if (form.elements.completed.checked && restDue.delete(formSetId(form))) afterCompletion(form);
     else if (form.dataset.advanceOnSubmit) {
       const id = outbox.resolve(Number(form.dataset.entryId));
-      advanceAfterDone(form, id, partnerOf(id));
+      advanceAfterDone(form, id, state.editor.nextAfterSet(id).nextId);
     }
   });
   // Without a submit button, browsers skip implicit submission for multi-input forms.
@@ -3290,7 +3236,6 @@ function forgetWorkoutMarks() {
   shownStatus.clear();
   copiedSets.clear();
   restDue.clear();
-  state.pairs = [];
   state.lastCompletedId = null;
 }
 
@@ -3400,10 +3345,6 @@ async function removeExercise(entryId, { onConfirmed } = {}) {
     }
     entryId = outbox.resolve(entryId);
     state.collapsedExercises.delete(entryId);
-    if (state.pairs.some(pair => pair.includes(entryId))) {
-      state.pairs = state.pairs.filter(pair => !pair.includes(entryId));
-      savePairs();
-    }
     render();
     if (!document.querySelector("#exercise-reorder")) document.querySelector("#open-picker")?.focus();
     showToast(`${name} removed.`);
