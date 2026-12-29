@@ -41,7 +41,12 @@ try {
   page.on('pageerror', error => errors.push(String(error)));
   const base = `http://127.0.0.1:${port}`;
   const read = async path => (await context.request.get(base + path)).json();
-  const screenshot = name => page.screenshot({ path: join(artifacts, name + '.png') });
+  // Keep the failure capture below even on a routine run without a screenshot directory.
+  async function screenshot(name, target = page) {
+    if (process.env.GYMDEX_BROWSER_ARTIFACTS) {
+      await target.screenshot({ path: join(artifacts, name + '.png') });
+    }
+  }
   const check = (name, value) => { assert.ok(value, name); checks.push(name); };
   // A confirm sheet ignores its action button for a moment after opening (the rest of a double tap), as a person reads it.
   const readQuestion = () => page.waitForTimeout(450);
@@ -428,7 +433,9 @@ try {
   check('Second tap places the caret', await set.locator('[name=weight]').evaluate(input => input.selectionStart === input.selectionEnd));
   await set.locator('[name=completed]').check();
   await page.waitForFunction(() => document.querySelector('[data-exercise-count]')?.textContent === '1/2 done');
-  check('Done completes a Set in one tap', (await read('/api/bootstrap')).workout_exercises[0].sets[0].completed === 1);
+  // The counter updates optimistically. Wait for the write without tapping a second time.
+  check('Done completes a Set in one tap', await eventually(async () =>
+    (await read('/api/bootstrap')).workout_exercises[0].sets[0].completed === 1));
   check('The set marker leads the inputs and shows the working set number', await set.locator('[data-set-type]').innerText() === '1'
     && await set.locator('.set-inputs > :first-child').evaluate(node => node.matches('[data-set-type]')));
   check('An unrecorded Repetitions Set shows RIR beside Reps', await effortButton(set).innerText() === 'RIR'
@@ -475,7 +482,7 @@ try {
   check('Tapping Failure on a Duration Set records it without a sheet', await page.locator('.choice-sheet').count() === 0
     && await effortButton(durationSet).getAttribute('aria-pressed') === 'true' && await eventually(async () => await durationEffort() === 'failure'));
   await durationSet.scrollIntoViewIfNeeded();
-  await durationSet.screenshot({ path: join(artifacts, 'effort-duration-failure.png') });
+  await screenshot('effort-duration-failure', durationSet);
   await effortButton(durationSet).click();
   check('Tapping Failure again clears it', await effortButton(durationSet).getAttribute('aria-pressed') === 'false'
     && await eventually(async () => await durationEffort() === null));
@@ -961,15 +968,15 @@ try {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const plain = (await repeatedSet.boundingBox()).height;
-    if (width === 390) await repeatedSet.screenshot({ path: join(artifacts, 'effort-row-none.png') });
+    if (width === 390) await screenshot('effort-row-none', repeatedSet);
     await openEffort(repeatedSet);
     await pickEffort('2 reps left');
     const recorded = (await repeatedSet.boundingBox()).height;
-    await repeatedSet.screenshot({ path: join(artifacts, width === 390 ? 'effort-row-rir2.png' : 'effort-row-320.png') });
+    await screenshot(width === 390 ? 'effort-row-rir2' : 'effort-row-320', repeatedSet);
     await openEffort(repeatedSet);
     await pickEffort('Failure');
     const failure = (await repeatedSet.boundingBox()).height;
-    if (width === 390) await repeatedSet.screenshot({ path: join(artifacts, 'effort-row-failure.png') });
+    if (width === 390) await screenshot('effort-row-failure', repeatedSet);
     check(`A Set row with Last workout is exactly as tall with an Effort at ${width}px`, plain === recorded && plain === failure);
     await openEffort(repeatedSet);
     await pickEffort('Failure');
@@ -1138,7 +1145,7 @@ try {
   check('The collapse chevron is a 44px target that ⋯ does not cover', header.chevronWidth >= 44 && header.chevronHeight >= 44 && header.gap >= -0.5 && header.chevronHit);
   check('A two-line name keeps ⋯ and the chevron level on its first line', header.twoLines && header.centers <= 2);
   await longCard.scrollIntoViewIfNeeded();
-  await longCard.screenshot({ path: join(artifacts, 'review-two-line-header.png') });
+  await screenshot('review-two-line-header', longCard);
   const toggled = await longCard.evaluate(card => {
     const summary = card.querySelector('.exercise-summary');
     const box = summary.getBoundingClientRect();
@@ -1250,7 +1257,7 @@ try {
   await recordBadge.waitFor();
   check('A completed set that beats earlier bests is marked', (await recordBadge.innerText()).startsWith('New best · Weight'));
   check('The record badge fits the phone width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await recordSet.screenshot({ path: join(artifacts, 'record-set.png') });
+  await screenshot('record-set', recordSet);
   await recordSet.locator('[name=completed]').uncheck();
   check('Uncompleting the set removes its record mark', await eventually(async () => await recordBadge.isHidden()));
   await recordSet.locator('[name=completed]').check();
