@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -404,6 +405,15 @@ def migrate(connection: sqlite3.Connection) -> None:
                 connection.execute("ALTER TABLE workouts ADD COLUMN routine_name TEXT")
                 _recover_routine_names(connection)
             connection.execute("PRAGMA user_version = 14")
+    if version < 15:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            # A group number belongs to just one plan or workout, independent of order and profile.
+            for table in ("routine_exercises", "workout_exercises"):
+                columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+                if "superset" not in columns:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN superset INTEGER")
+            connection.execute("PRAGMA user_version = 15")
 
 
 def _recover_routine_names(connection: sqlite3.Connection) -> None:
@@ -488,7 +498,7 @@ def bootstrap(connection: sqlite3.Connection) -> dict[str, Any]:
 def _active_entries(connection: sqlite3.Connection, where: str, value: int) -> list[dict[str, Any]]:
     """Active Workout Exercises as the phone shows them: sets, Last workout and earlier bests."""
     entries = rows(connection.execute(
-        f"""SELECT we.id, we.variation_id, we.position, we.tracking_type_snapshot AS tracking_type,
+        f"""SELECT we.id, we.variation_id, we.position, we.superset, we.tracking_type_snapshot AS tracking_type,
                   we.exercise_name_snapshot AS exercise_name,
                   we.variation_name_snapshot AS variation_name,
                   we.equipment_snapshot AS equipment,
@@ -788,7 +798,7 @@ def completed_workout(connection: sqlite3.Connection, workout_id: int) -> dict[s
     workout = {**dict(workout), "gym_archived": bool(workout["gym_archived"]),
                "muscle_groups": trained_muscle_groups(connection, workout_id)}
     entries = rows(connection.execute(
-        """SELECT id, variation_id, position, exercise_name_snapshot AS exercise_name,
+        """SELECT id, variation_id, position, superset, exercise_name_snapshot AS exercise_name,
                   variation_name_snapshot AS variation_name, equipment_snapshot AS equipment,
                   manufacturer_snapshot AS manufacturer, label_snapshot AS label,
                   tracking_type_snapshot AS tracking_type, note,
@@ -961,6 +971,12 @@ PLANNED_EXERCISE_COLUMNS = """v.id AS variation_id, e.name AS exercise_name, v.n
     v.tracking_type, v.archived_at IS NOT NULL OR p.archived_at IS NOT NULL AS archived"""
 
 
+def _paired_groups(entries) -> set[int]:
+    """Dropping an exercise (including an archived one) leaves its partner unpaired."""
+    counts = Counter(entry["superset"] for entry in entries if entry["superset"] is not None)
+    return {group for group, count in counts.items() if count == 2}
+
+
 def _add_planned_exercises(
     connection: sqlite3.Connection, workout_id: int, planned: list[sqlite3.Row], slots: list[int],
 ) -> int:
@@ -972,19 +988,20 @@ def _add_planned_exercises(
     """
     kept = [(entry, count) for entry, count in zip(planned, slots) if not entry["archived"]]
     gym_id = connection.execute("SELECT gym_id FROM workouts WHERE id = ?", (workout_id,)).fetchone()[0]
+    groups = _paired_groups(entry for entry, _ in kept)
     for position, (entry, count) in enumerate(kept, start=1):
         entry_cursor = connection.execute(
             """INSERT INTO workout_exercises
                (workout_id, variation_id, gym_profile_id, position,
                 exercise_name_snapshot, variation_name_snapshot,
                 equipment_snapshot, manufacturer_snapshot, label_snapshot,
-                tracking_type_snapshot)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                tracking_type_snapshot, superset)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (workout_id, entry["variation_id"], entry["gym_profile_id"], position,
              *(entry[key] for key in (
                 "exercise_name", "variation_name", "equipment", "manufacturer", "label",
                 "tracking_type",
-             ))),
+             )), entry["superset"] if entry["superset"] in groups else None),
         )
         previous = previous_sets(
             connection, gym_id, entry["variation_id"], entry["equipment"], entry["manufacturer"],
@@ -1030,7 +1047,7 @@ def repeat_workout(connection: sqlite3.Connection, workout_id: int) -> dict[str,
         )
         # Equipment, manufacturer and label identify the configuration.
         planned = connection.execute(
-            f"""SELECT we.gym_profile_id, we.equipment_snapshot AS equipment,
+            f"""SELECT we.gym_profile_id, we.superset, we.equipment_snapshot AS equipment,
                        we.manufacturer_snapshot AS manufacturer, we.label_snapshot AS label,
                        (SELECT COUNT(*) FROM workout_sets WHERE workout_exercise_id = we.id) AS slots,
                        {PLANNED_EXERCISE_COLUMNS}
@@ -1102,7 +1119,7 @@ def _routine_rows(connection: sqlite3.Connection, gym_id: int,
     ))
     for routine in routines:
         exercises = rows(connection.execute(
-            """SELECT re.id, re.position, re.profile_id, re.set_count,
+            """SELECT re.id, re.position, re.profile_id, re.set_count, re.superset,
                       p.equipment, p.manufacturer, p.label,
                       v.id AS variation_id, e.name AS exercise_name, v.name AS variation_name,
                       v.tracking_type,
@@ -1115,8 +1132,10 @@ def _routine_rows(connection: sqlite3.Connection, gym_id: int,
             (routine["id"],),
         ))
         # Deleting a Configuration in Manage may leave a gap; positions are shown 1..n.
+        groups = _paired_groups(exercises)
         routine["exercises"] = [
-            {**item, "position": index, "archived": bool(item["archived"])}
+            {**item, "position": index, "archived": bool(item["archived"]),
+             "superset": item["superset"] if item["superset"] in groups else None}
             for index, item in enumerate(exercises, start=1)
         ]
     return routines
@@ -1162,8 +1181,8 @@ def routines_for_gym(connection: sqlite3.Connection, gym_id: int) -> dict[str, A
 
 
 def _clean_routine_exercises(connection: sqlite3.Connection, gym_id: int,
-                             exercises: object) -> list[tuple[int, int]]:
-    """Validate a Routine's ordered (profile_id, set_count) list for its Gym."""
+                             exercises: object) -> list[tuple[int, int, int | None]]:
+    """Validate the ordered exercises and disjoint pairs for this gym."""
     if not isinstance(exercises, list) or len(exercises) > ROUTINE_MAX_EXERCISES:
         raise ValueError(f"A routine lists up to {ROUTINE_MAX_EXERCISES} exercises.")
     clean = []
@@ -1179,17 +1198,21 @@ def _clean_routine_exercises(connection: sqlite3.Connection, gym_id: int,
             "SELECT 1 FROM gym_exercise_profiles WHERE id = ? AND gym_id = ?", (profile_id, gym_id),
         ).fetchone():
             raise ValueError("That exercise configuration is not saved for this gym.")
-        clean.append((profile_id, set_count))
+        group = item.get("superset")
+        if group is not None and (type(group) is not int or not 1 <= group <= 2147483647):
+            raise ValueError("Invalid superset number.")
+        clean.append((profile_id, set_count, group))
+    if any(n != 2 for n in Counter(group for _, _, group in clean if group is not None).values()):
+        raise ValueError("A superset needs exactly two exercises.")
     return clean
 
 
 def _replace_routine_exercises(connection: sqlite3.Connection, routine_id: int,
-                               exercises: list[tuple[int, int]]) -> None:
+                               exercises: list[tuple[int, int, int | None]]) -> None:
     connection.execute("DELETE FROM routine_exercises WHERE routine_id = ?", (routine_id,))
     connection.executemany(
-        "INSERT INTO routine_exercises(routine_id, position, profile_id, set_count) VALUES (?, ?, ?, ?)",
-        [(routine_id, position, profile_id, set_count)
-         for position, (profile_id, set_count) in enumerate(exercises, start=1)],
+        "INSERT INTO routine_exercises(routine_id, position, profile_id, set_count, superset) VALUES (?, ?, ?, ?, ?)",
+        [(routine_id, position, *item) for position, item in enumerate(exercises, start=1)],
     )
 
 
@@ -1235,7 +1258,7 @@ def save_workout_as_routine(connection: sqlite3.Connection, workout_id: int,
             _require_free_routine_name(connection, source["gym_id"], clean_name)
         # Workout Exercises recorded before configurations were remembered have none to save.
         entries = connection.execute(
-            """SELECT we.gym_profile_id,
+            """SELECT we.gym_profile_id, we.superset,
                       v.archived_at IS NOT NULL OR p.archived_at IS NOT NULL AS archived,
                       (SELECT COUNT(*) FROM workout_sets
                        WHERE workout_exercise_id = we.id AND completed = 1) AS completed_sets
@@ -1245,7 +1268,9 @@ def save_workout_as_routine(connection: sqlite3.Connection, workout_id: int,
                WHERE we.workout_id = ? ORDER BY we.position""",
             (workout_id,),
         ).fetchall()
-        kept = [(entry["gym_profile_id"], min(max(entry["completed_sets"], 1), ROUTINE_MAX_SETS))
+        groups = _paired_groups(entry for entry in entries if not entry["archived"])
+        kept = [(entry["gym_profile_id"], min(max(entry["completed_sets"], 1), ROUTINE_MAX_SETS),
+                 entry["superset"] if entry["superset"] in groups else None)
                 for entry in entries if not entry["archived"]]
         routine_id = existing["id"] if existing else _insert_routine(connection, source["gym_id"], clean_name)
         _replace_routine_exercises(connection, routine_id, kept)
@@ -1338,7 +1363,7 @@ def start_routine(connection: sqlite3.Connection, routine_id: int) -> dict[str, 
             connection, routine["gym_id"], routine["gym_name"], routine["archived_at"], routine["name"],
         )
         planned = connection.execute(
-            f"""SELECT p.id AS gym_profile_id, p.equipment, p.manufacturer, p.label, re.set_count,
+            f"""SELECT p.id AS gym_profile_id, p.equipment, p.manufacturer, p.label, re.set_count, re.superset,
                        {PLANNED_EXERCISE_COLUMNS}
                 FROM routine_exercises re
                 JOIN gym_exercise_profiles p ON p.id = re.profile_id
@@ -1698,7 +1723,8 @@ def replace_workout_exercise(
     }
 
 
-def complete_workout(connection: sqlite3.Connection, workout_id: int, finished_at: str | None = None) -> None:
+def complete_workout(connection: sqlite3.Connection, workout_id: int, finished_at: str | None = None,
+                     supersets: object = None) -> None:
     """Finish a workout at finished_at (ISO 8601 with a time zone), the moment the phone finished it,
     which may be long before a queued Finish reaches the server; without it, now. The time is kept
     between the workout's start and now."""
@@ -1706,19 +1732,35 @@ def complete_workout(connection: sqlite3.Connection, workout_id: int, finished_a
         stamp = _utc_timestamp(finished_at) if finished_at is not None else None
     except ValueError:
         raise ValueError("finished_at must be a time with a time zone.") from None
-    cursor = connection.execute(
-        """UPDATE workouts SET completed_at = MIN(MAX(COALESCE(?, CURRENT_TIMESTAMP), started_at), CURRENT_TIMESTAMP)
-           WHERE id = ? AND completed_at IS NULL""",
-        (stamp, workout_id),
-    )
-    if not cursor.rowcount:
-        # A phone retrying a Finish whose answer it never got finds the workout already finished.
-        if connection.execute(
-            "SELECT 1 FROM workouts WHERE id = ? AND completed_at IS NOT NULL", (workout_id,),
-        ).fetchone():
-            return
-        raise LookupError("Active workout not found.")
-    connection.commit()
+    with connection:
+        cursor = connection.execute(
+            """UPDATE workouts SET completed_at = MIN(MAX(COALESCE(?, CURRENT_TIMESTAMP), started_at), CURRENT_TIMESTAMP)
+               WHERE id = ? AND completed_at IS NULL""",
+            (stamp, workout_id),
+        )
+        if not cursor.rowcount:
+            # A phone retrying a Finish whose answer it never got finds the workout already finished.
+            if connection.execute(
+                "SELECT 1 FROM workouts WHERE id = ? AND completed_at IS NOT NULL", (workout_id,),
+            ).fetchone():
+                return
+            raise LookupError("Active workout not found.")
+        # Older clients omit the field. An explicit empty list means the lifter unpaired everything.
+        if supersets is not None:
+            if not isinstance(supersets, list):
+                raise ValueError("Expected a list of supersets.")
+            available = {row[0] for row in connection.execute(
+                "SELECT id FROM workout_exercises WHERE workout_id = ?", (workout_id,),
+            )}
+            connection.execute("UPDATE workout_exercises SET superset = NULL WHERE workout_id = ? AND superset IS NOT NULL",
+                               (workout_id,))
+            for group, pair in enumerate(supersets, 1):
+                if (not isinstance(pair, list) or len(pair) != 2 or any(type(i) is not int for i in pair)
+                        or pair[0] == pair[1] or not available.issuperset(pair)):
+                    raise ValueError("Each superset needs two unpaired exercises from this workout.")
+                available.difference_update(pair)
+                connection.execute("UPDATE workout_exercises SET superset = ? WHERE workout_id = ? AND id IN (?, ?)",
+                                   (group, workout_id, *pair))
 
 
 def cancel_workout(connection: sqlite3.Connection, workout_id: int) -> dict[str, bool]:

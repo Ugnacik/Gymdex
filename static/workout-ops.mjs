@@ -209,7 +209,13 @@ export const workoutOps = {
       data.active_workout = null;
       data.workout_exercises = [];
     },
-    request: (op) => ({ method: "POST", path: `/api/workouts/${op.workoutId}/complete`,
-      body: op.finishedAt ? { finished_at: op.finishedAt } : {} }),
+    request(op, outbox) {
+      const body = op.finishedAt ? { finished_at: op.finishedAt } : {};
+      // Resolve offline additions only when Finish reaches the front. A discarded addition
+      // drops its pair, never the finish or any other exercises.
+      if (op.supersets) body.supersets = op.supersets.map(pair => pair.map(id => outbox.resolve(id)))
+        .filter(pair => pair.every(id => id > 0));
+      return { method: "POST", path: `/api/workouts/${op.workoutId}/complete`, body };
+    },
   },
 };

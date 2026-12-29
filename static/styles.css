@@ -1486,7 +1486,9 @@ textarea {
 .routine-heading h3 { min-width: 0; margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.035em; overflow-wrap: anywhere; }
 .routine-exercises { display: grid; gap: 10px; margin: 0 0 12px; padding: 0; list-style: none; }
 .routine-exercise .history-notice { margin: 8px 0 0; }
-.routine-sets { grid-template-columns: auto minmax(0, 7.5rem); align-items: center; gap: 12px; margin: 12px 0 0; font-size: 0.9rem; font-weight: 600; }
+.routine-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin-top: 12px; }
+.routine-controls .text-button { min-height: 44px; padding: 0 6px; font-size: 0.88rem; }
+.routine-sets { grid-template-columns: auto 5rem; align-items: center; gap: 8px; margin: 0; font-size: 0.9rem; font-weight: 600; }
 .remove-exercise { flex-shrink: 0; display: grid; place-items: center; width: 44px; height: 44px; margin: -10px -10px -10px -4px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.35rem; line-height: 1; }
 .remove-exercise:active { background: var(--surface-3); color: var(--ink); }
 

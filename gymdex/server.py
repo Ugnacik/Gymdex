@@ -295,7 +295,7 @@ class GymdexHandler(BaseHTTPRequestHandler):
                 if finished_at is not None and not isinstance(finished_at, str):
                     return self._json_error("finished_at must be a time with a time zone.", HTTPStatus.BAD_REQUEST)
                 return self._with_db(
-                    lambda connection: db.complete_workout(connection, workout_id, finished_at) or {"ok": True}
+                    lambda connection: db.complete_workout(connection, workout_id, finished_at, payload.get("supersets")) or {"ok": True}
                 )
         self._json_error("Route not found.", HTTPStatus.NOT_FOUND)
 

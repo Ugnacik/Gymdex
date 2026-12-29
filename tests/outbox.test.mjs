@@ -284,3 +284,15 @@ test('changing the machine offline drops the old machine\'s Last workout and bes
   workoutOps.changeMachine.done(op, { entry: { id: 3, equipment: 'Machine', previous_sets: [{ weight: 50, result: 10 }], record_bests: {} } }, outbox);
   assert.deepEqual(entry.previous_sets, [{ weight: 50, result: 10 }]);
 });
+
+test('offline Finish follows synced exercise IDs and omits only discarded pairs', async () => {
+  const { outbox, disk } = harness({ online: () => false, kinds: workoutOps });
+  outbox.enqueue({ kind: 'finish', workoutId: 7, supersets: [[2, -3], [-4, 5], [6, 8]] });
+  outbox.map(-3, 10);
+  let body;
+  const reopened = harness({ disk, kinds: workoutOps, answer: async (_, request) => { body = JSON.parse(request.body); } });
+  reopened.outbox.kick();
+  await settle();
+  assert.deepEqual(body.supersets, [[2, 10], [6, 8]]);
+  assert.equal(reopened.outbox.size, 0);
+});

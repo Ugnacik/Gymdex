@@ -138,7 +138,7 @@ class RoutineTests(unittest.TestCase):
         db.initialize(self.connection)
         db.initialize(self.connection)
 
-        self.assertEqual(self.connection.execute('PRAGMA user_version').fetchone()[0], 14)
+        self.assertEqual(self.connection.execute('PRAGMA user_version').fetchone()[0], 15)
         self.assertEqual(db.routines_for_gym(self.connection, self.home['id'])['routines'], [])
         self.assertEqual(db.workout_history(self.connection)['workouts'][0]['id'], workout['id'])
 
@@ -398,6 +398,77 @@ class RoutineTests(unittest.TestCase):
         db.initialize(self.connection)
         self.assertEqual(db.completed_workout(self.connection, workout['id'])['workout']['routine_name'], 'Upper 1')
         self.assertIsNone(db.completed_workout(self.connection, other['id'])['workout']['routine_name'])
+
+    def test_supersets_follow_occurrences_and_finish_saves_the_actual_pairs_once(self):
+        self.completed_workout()
+        press = {'profile_id': self.profile_id(), 'set_count': 3}
+        plank = {'profile_id': self.profile_id('', self.plank), 'set_count': 1}
+        routine = db.create_routine(self.connection, self.home['id'], 'Pairs', [
+            {**press, 'superset': 7}, {**press, 'superset': 2},
+            {**plank, 'superset': 7}, {**plank, 'superset': 2},
+        ])
+        order = [routine['exercises'][index] for index in (1, 0, 2, 3)]
+        db.update_routine(self.connection, routine['id'], {'exercises': order})
+        workout = db.start_routine(self.connection, routine['id'])
+        entries = db.bootstrap(self.connection)['workout_exercises']
+        self.assertEqual([item['superset'] for item in entries], [2, 7, 7, 2])
+        ids = [item['id'] for item in entries]
+        route = f"/api/workouts/{workout['id']}/complete"
+        self.assertEqual(self.request('POST', route, {'supersets': [ids[:2]]})[0], 200)
+        self.assertEqual(self.request('POST', route, {'supersets': []})[0], 200)
+        original = db.routines_for_gym(self.connection, self.home['id'])['routines'][0]
+        self.assertEqual([item['superset'] for item in original['exercises']], [2, 7, 7, 2])
+        saved = db.save_workout_as_routine(self.connection, workout['id'], 'Pairs', replace=True)
+        self.assertEqual([item['superset'] for item in saved['exercises']], [1, 1, None, None])
+        repeated = db.repeat_workout(self.connection, workout['id'])
+        self.assertEqual([item['superset'] for item in db.bootstrap(self.connection)['workout_exercises']],
+                         [1, 1, None, None])
+        db.complete_workout(self.connection, repeated['id'], supersets=[])
+        unpaired = db.save_workout_as_routine(self.connection, repeated['id'], 'Unpaired')
+        self.assertFalse(any(item['superset'] for item in unpaired['exercises']))
+
+    def test_incomplete_pairs_are_dropped_when_skipping_archived_exercises(self):
+        workout, _, _ = self.completed_workout()
+        routine = db.save_workout_as_routine(self.connection, workout['id'], 'Paired')
+        db.update_routine(self.connection, routine['id'], {
+            'exercises': [{**entry, 'superset': 1} for entry in routine['exercises']],
+        })
+        first = db.start_routine(self.connection, routine['id'])
+        db.complete_workout(self.connection, first['id'])
+        db.remove_item(self.connection, 'configuration', self.profile_id())
+        saved = db.save_workout_as_routine(self.connection, first['id'], 'One left')
+        self.assertEqual([item['superset'] for item in saved['exercises']], [None])
+        db.start_routine(self.connection, routine['id'])
+        self.assertEqual([item['superset'] for item in db.bootstrap(self.connection)['workout_exercises']], [None])
+
+    def test_invalid_supersets_do_not_replace_plans_or_finish_workouts(self):
+        workout, old_press, _ = self.completed_workout()
+        routine = db.save_workout_as_routine(self.connection, workout['id'], 'Plan')
+        item = routine['exercises'][0]
+        for group, count in [(0, 2), (True, 2), ('x', 2), (1, 1), (1, 3)]:
+            with self.assertRaises(ValueError):
+                db.update_routine(self.connection, routine['id'], {
+                    'exercises': [{**item, 'superset': group}] * count,
+                })
+        started = db.start_routine(self.connection, routine['id'])
+        a, b = [entry['id'] for entry in db.bootstrap(self.connection)['workout_exercises']]
+        for invalid in ([[a, a]], [[a, b], [b, a]], [[a, old_press['id']]], [[a]], 'bad'):
+            status, _ = self.request('POST', f"/api/workouts/{started['id']}/complete", {'supersets': invalid})
+            self.assertEqual(status, 400)
+            self.assertEqual(db.bootstrap(self.connection)['active_workout']['id'], started['id'])
+
+    def test_version_14_upgrade_preserves_unpaired_workouts_and_routines(self):
+        workout, _, _ = self.completed_workout()
+        routine = db.save_workout_as_routine(self.connection, workout['id'], 'Before')
+        before = db.completed_workout(self.connection, workout['id'])
+        for table in ('workout_exercises', 'routine_exercises'):
+            self.connection.execute(f'ALTER TABLE {table} DROP COLUMN superset')
+        self.connection.execute('PRAGMA user_version = 14')
+        self.connection.commit()
+        db.initialize(self.connection)
+        self.assertEqual(db.completed_workout(self.connection, workout['id']), before)
+        self.assertEqual(db.routines_for_gym(self.connection, self.home['id'])['routines'][0]['exercises'],
+                         routine['exercises'])
 
     # Starting
 

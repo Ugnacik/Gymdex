@@ -1476,6 +1476,49 @@ try {
   const loggedPair = await serverWorkout();
   check('Both offline RIR entries sync on their original sets', loggedPair[0].sets[0].effort === '2'
     && loggedPair[0].sets[1].effort === '1' && loggedPair[1].sets[0].effort === null);
+  // Pair in a workout, finish offline and turn that exact pairing into a reusable routine.
+  await pairMenu();
+  await page.locator('.choice-option', { hasText: 'Station B' }).click();
+  await page.locator('.superset-link').first().waitFor();
+  await context.setOffline(true);
+  await page.locator('[data-finish-workout]').first().click();
+  await readQuestion();
+  await page.locator('.confirm-sheet').getByRole('button', { name: 'Finish', exact: true }).click();
+  await page.locator('.finish-summary').waitFor();
+  await context.setOffline(false);
+  await page.locator('#sync-status[data-sync="synced"]').waitFor({ timeout: 30000 });
+  await page.locator('#summary-routine').click();
+  await page.getByRole('textbox', { name: 'Routine name' }).fill('Superset plan');
+  await page.getByRole('button', { name: 'Save routine', exact: true }).click();
+  const startPlan = page.getByRole('button', { name: /^Start Superset plan/ });
+  await startPlan.waitFor();
+  const planId = await startPlan.getAttribute('data-start-routine');
+  await page.locator('#open-routines').click();
+  await page.locator(`[data-open-routine="${planId}"]`).click();
+  const planPairs = page.locator('[data-routine-pair]');
+  await planPairs.first().waitFor();
+  check('Save as routine carries the offline pairing', await planPairs.filter({ hasText: 'Unpair' }).count() === 2);
+  await screenshot('routine-paired');
+  await planPairs.last().click();
+  await planPairs.first().filter({ hasText: 'Superset with' }).waitFor();
+  await planPairs.first().click();
+  await page.locator('.choice-option', { hasText: 'Station B' }).click();
+  await planPairs.last().filter({ hasText: 'Unpair' }).waitFor();
+  await page.locator('[data-set-count]').last().selectOption('4');
+  check('Set count edits keep the pair', await eventually(async () => {
+    const saved = (await read('/api/routines?gym_id=1')).routines.find(item => item.id === Number(planId));
+    return saved.exercises[1].set_count === 4 && saved.exercises[0].superset && saved.exercises[0].superset === saved.exercises[1].superset;
+  }));
+  await page.locator('#close-routines').click();
+  await page.reload();
+  await startPlan.click();
+  await page.locator('.superset-link').first().waitFor();
+  check('Starting the saved routine restores the pair with fresh sets', await page.locator('.superset-link').count() === 2
+    && await partnerCard.locator('.set-form').count() === 4 && await page.locator('[name=completed]:checked').count() === 0);
+  await pairMenu();
+  await page.reload();
+  await page.locator('.workout-exercise').first().waitFor();
+  check('Unpairing during a workout overrides the starting plan after reload', await page.locator('.superset-link').count() === 0);
   check('No unexpected JavaScript exceptions', errors.length === 0);
   await writeFile(join(artifacts, 'results.json'), JSON.stringify({ checks, errors, port }, null, 2));
   console.log(`${checks.length} browser checks passed. Artifacts: ${artifacts}`);

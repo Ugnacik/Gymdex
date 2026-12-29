@@ -17,7 +17,7 @@ export function renderRoutineStarts(routines, gym, escapeHtml) {
 // Opens the Routines screen for one Gym. context supplies the app's api, ask, askText,
 // showToast and text helpers; onClose runs after the screen closes when something changed.
 export function openRoutines(context, gym) {
-  const { document, api, ask, askText, showToast, escapeHtml, exerciseDisplayName, configurationLabel, onClose, openCatalog } = context;
+  const { document, api, ask, askText, choose, showToast, escapeHtml, exerciseDisplayName, configurationLabel, onClose, openCatalog } = context;
   if (document.querySelector("#routines")) return;
   const dialog = document.createElement("dialog");
   dialog.id = "routines";
@@ -73,12 +73,18 @@ export function openRoutines(context, gym) {
       ${count > 1 ? `<button type="button" class="secondary" data-reorder-routine>Reorder exercises</button>` : ""}
       ${count ? `<ol class="routine-exercises">${routine.exercises.map((item, index) => {
         const label = escapeHtml(exerciseDisplayName(item));
+        const partner = partnerOf(routine.exercises, item);
+        const canPair = !item.archived && routine.exercises.some(other => other !== item && !other.archived && !other.superset);
         return `<li class="exercise-entry routine-exercise">
           <div class="history-exercise-heading"><h3 data-reorder-name="${index}">${label}</h3><button type="button" class="remove-exercise" data-remove-routine-exercise="${index}" aria-label="Remove ${label}"><span aria-hidden="true">×</span></button></div>
           <p class="meta">${escapeHtml(configurationLabel(item))}</p>
           ${item.archived ? `<p class="history-notice">Archived: skipped when this routine starts. Restore it in Manage.</p>` : ""}
+          ${partner ? `<p class="meta">Superset · ${partner.position}. ${escapeHtml(exerciseDisplayName(partner))}</p>` : ""}
+          <div class="routine-controls">
           <label class="field routine-sets">Sets<select data-set-count="${index}" aria-label="Sets of ${label}">${Array.from({ length: ROUTINE_MAX_SETS }, (_, step) => step + 1)
             .map((sets) => `<option value="${sets}"${sets === item.set_count ? " selected" : ""}>${sets}</option>`).join("")}</select></label>
+          ${partner || canPair ? `<button type="button" class="text-button" data-routine-pair="${index}" aria-label="${partner ? "Unpair" : "Superset"} ${label}">${partner ? "Unpair" : "Superset with…"}</button>` : ""}
+          </div>
         </li>`;
       }).join("")}</ol>` : `<p>No exercises yet.</p>`}
       <button type="button" class="primary accent routine-add" data-add-routine-exercise>Add exercise</button>`;
@@ -150,13 +156,39 @@ export function openRoutines(context, gym) {
     return routine;
   }
 
+  function partnerOf(exercises, item) {
+    return item.superset && exercises.find(other => other !== item && other.superset === item.superset);
+  }
+
+  async function changePair(routine, index) {
+    const exercises = routine.exercises;
+    const item = exercises[index];
+    const partner = partnerOf(exercises, item);
+    let other = partner;
+    let group = null;
+    if (!partner) {
+      const choices = exercises.flatMap((entry, position) => entry === item || entry.superset || entry.archived ? [] : [{
+        value: position, wide: true, label: `${position + 1}. ${exerciseDisplayName(entry)} · ${configurationLabel(entry)}`,
+      }]);
+      const picked = await choose("Superset with…", { choices, hint: "Done switches to the other exercise. Rest starts after both sets." });
+      if (picked === undefined || busy || routine !== current()) return;
+      other = exercises[picked];
+      group = 1;
+      while (exercises.some(entry => entry.superset === group)) group++;
+    }
+    await saveExercises(exercises.map(entry => entry === item || entry === other ? { ...entry, superset: group } : entry));
+    find(`[data-routine-pair="${index}"]`)?.focus({ preventScroll: true });
+  }
+
   // Saves the open Routine's whole ordered exercise list and shows the result.
   async function saveExercises(exercises, notice, { countOnly = false } = {}) {
     const routine = current();
     busy = true;
     try {
       replaceRoutine(await api(`/api/routines/${routine.id}`, { method: "PUT", body: JSON.stringify({
-        exercises: exercises.map(({ profile_id, set_count }) => ({ profile_id, set_count })),
+        // Removing either half (also from the reorder sheet) clears the surviving half.
+        exercises: exercises.map(item => ({ profile_id: item.profile_id, set_count: item.set_count,
+          superset: partnerOf(exercises, item) ? item.superset : undefined })),
       }) }));
       if (!countOnly) render();
       if (notice) showToast(notice);
@@ -186,6 +218,8 @@ export function openRoutines(context, gym) {
     if (hit("[data-reorder-routines]")) return reorderRoutines();
     const routine = current();
     if (!routine) return;
+    const pair = hit("[data-routine-pair]");
+    if (pair) return changePair(routine, Number(pair.dataset.routinePair));
     if (hit("[data-reorder-routine]")) return reorderExercises();
     // Add exercise opens the workout's picker: its search covers this Gym's saved
     // configurations and the catalog together.

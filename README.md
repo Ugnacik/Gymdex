@@ -70,7 +70,7 @@ exercise's note above its heading. **Add workout note**, **Edit workout note**,
 saving an empty box removes the note.
 
 With no active workout, **Repeat this workout** starts a new workout at the same
-gym. It copies the exercise configurations and number of set slots, but clears
+gym. It copies exercise configurations, supersets and set counts, but clears
 all results, weights, and completion marks, and it does not copy notes. Exercise
 and variation names are the current ones, so a renamed exercise appears under
 its new name. The
@@ -80,7 +80,7 @@ exercise configuration or custom variation is archived are left out, and the
 confirmation says how many, for example "1 archived exercise skipped".
 
 **Save as routine**, below Repeat this workout, saves the workout's exercise
-configurations as a [routine](#routines) at its gym. It works while another
+configurations and supersets as a [routine](#routines) at its gym. It works while another
 workout is active, but not for a workout at an archived gym. Name the routine
 in the sheet that opens; it suggests the trained muscle groups or the gym. Each exercise gets as
 many sets as it had completed sets, at least 1 and at most 20. Exercises whose
@@ -92,7 +92,7 @@ sheet says so and offers **Replace routine** beside the message. It asks
 "Replace <name>? Its exercises will be replaced by this workout's." first; **Keep**
 changes nothing. Replacing updates that routine in place in one step on the
 server: it keeps its id, name and place in the list and gets this workout's
-exercises and set counts instead of its own. Past workouts are not affected.
+exercises, supersets and set counts instead of its own. Past workouts are not affected.
 While it saves the button says "Replacing…" and further taps do nothing; if it
 fails the routine stays as it was and Replace routine can be tried again.
 Changing the name withdraws the offer. The API takes `"replace": true` on
@@ -102,7 +102,7 @@ and the existing routine's id and name.
 ## Routines
 
 A routine is a saved plan for one gym: an ordered list of exercise
-configurations, each with a number of sets. It does not store weights, reps or
+configurations with set counts and optional supersets. It does not store weights, reps or
 notes. When a gym is selected on the start screen, its routines appear under
 **Routines** in the order arranged on the Routines screen. One tap on a routine starts a workout at that gym with
 the routine's exercises, each with that many empty, not completed sets. Last
@@ -131,6 +131,10 @@ gym brings them back.
   exercise name and drag (see [Reorder exercises](#reorder-exercises)), or use
   **Reorder exercises**. Each drop saves the routine. The × removes the exercise
   after a confirmation.
+- Tap **Superset with…** beside Sets and choose a partner. Both exercises show
+  the pairing. Tap **Unpair** on either one to separate them. Pairs survive
+  reordering and set count changes. If you remove one exercise or it gets
+  skipped at the start, its partner can still be logged on its own.
 - **Rename** changes the name. Routine names are unique within a gym,
   regardless of capitalization.
 - **Delete** removes the routine after a confirmation. Workouts started from it
@@ -446,8 +450,13 @@ starts if enabled. Once one exercise is finished, any remaining sets on the
 other get their own rests.
 
 Choose **Unpair superset** in either menu to separate them. You can have
-multiple pairs. Pairings survive an offline reload on this phone and apply
-only to the active workout. They are left out of routines and history.
+multiple pairs. Starting a routine restores its supersets. Pairing changes
+during a workout survive offline reloads on this phone and leave the saved
+routine alone. Finish syncs the final pairs along with the workout. History
+shows matching superset numbers, and **Repeat this workout** and **Save as
+routine** carry the pairs forward. To update the original routine, save under
+its name and confirm **Replace routine**. Older workouts without stored
+pairings stay unpaired.
 
 ### Reorder exercises
 
@@ -989,4 +998,4 @@ a manufacturer, and a machine label. When it is added to a workout, Gymdex
 copies those details into the workout record so old workouts do not change when
 the gym configuration is edited later. Edit manufacturer / machine on the active workout
 updates that copy and the configuration it refers to. A routine refers to a gym's configurations
-and stores only their order and set counts.
+and stores their order, set counts and superset pairings.

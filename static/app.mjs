@@ -539,7 +539,7 @@ async function startRoutine(button) {
 function openRoutinesScreen() {
   const gym = state.data.gyms.find((item) => item.id === state.selectedGymId);
   if (!gym) return;
-  return openRoutines({ document, api, ask, askText, showToast, escapeHtml, exerciseDisplayName, configurationLabel,
+  return openRoutines({ document, api, ask, askText, choose, showToast, escapeHtml, exerciseDisplayName, configurationLabel,
     openCatalog: openRoutineCatalog,
     // The start screen lists the routines, so it refreshes once the screen closes.
     onClose: () => load() }, gym);
@@ -782,15 +782,22 @@ function adjustWeight(button) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-// A superset is a navigation choice on this phone. It never moves or edits a logged exercise.
+// A local edit (even unpairing everything) overrides the starting plan for this workout only.
 const PAIRS_KEY = "gymdex:supersets:v1";
 
 function restorePairs(workout) {
   state.pairs = [];
   if (!workout) return;
+  const planned = new Map();
+  for (const entry of state.data.workout_exercises) {
+    if (!entry.superset) continue;
+    if (planned.has(entry.superset)) state.pairs.push([planned.get(entry.superset), entry.id]);
+    else planned.set(entry.superset, entry.id);
+  }
   try {
     const saved = JSON.parse(window.localStorage.getItem(PAIRS_KEY));
-    if (saved?.id !== workout.id || saved.started !== workout.started_at) return;
+    if (saved?.id !== workout.id || saved.started !== workout.started_at || !Array.isArray(saved.pairs)) return;
+    state.pairs = [];
     const available = new Set(state.data.workout_exercises.map(entry => entry.id));
     for (const pair of saved.pairs) {
       if (!Array.isArray(pair) || pair.length !== 2) continue;
@@ -1161,7 +1168,7 @@ function renderHistoryDetail(data, canRepeat) {
       <article class="exercise-entry">
         ${renderHistoryNote(`exercise:${entry.id}`, entry.note, "note", ` for ${exerciseDisplayName(entry)}`)}
         <div class="history-exercise-heading"><h3>${escapeHtml(exerciseDisplayName(entry))}</h3>${entry.variation_id ? `<button type="button" class="text-button" data-progress-variation="${entry.variation_id}" data-progress-side="${entry.sets[0]?.side ?? "both"}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}</div>
-        <p class="meta">${escapeHtml(configurationLabel(entry))}</p>
+        <p class="meta">${escapeHtml(configurationLabel(entry))}${entry.superset ? ` · Superset ${entry.superset}` : ""}</p>
         ${entry.sets.length ? `<ol class="history-sets">${entry.sets.map((set, index, sets) => {
           const label = setLabels(sets.map((item) => item.set_type ?? null), { short: false })[index];
           const lower = label[0].toLowerCase() + label.slice(1);
@@ -2235,7 +2242,7 @@ async function endWorkout(cancel) {
     return confirmed;
   };
   try {
-    const ended = await (cancel ? editor.cancel(confirm) : editor.finish(confirm));
+    const ended = await (cancel ? editor.cancel(confirm) : editor.finish(confirm, state.pairs));
     if (!ended) {
       if (!asked) showInvalidSet(cancel ? "Not canceled yet" : "Not finished yet");
       else origin?.focus();
