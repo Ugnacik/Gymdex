@@ -507,6 +507,12 @@ def _active_entries(connection: sqlite3.Connection, where: str, value: int) -> l
             connection, gym_id, entry["variation_id"], entry["equipment"],
             entry["manufacturer"], entry["label"], entry["tracking_type"],
         )
+        # Keep the latest slot layout above, but compare each side with its own last outing.
+        entry["previous_by_side"] = {
+            side: previous_sets(connection, gym_id, entry["variation_id"], entry["equipment"],
+                                entry["manufacturer"], entry["label"], entry["tracking_type"], side)
+            for side in ("both", "left", "right")
+        }
         # The phone marks new bests as sets are completed, offline too, against these.
         entry["record_bests"] = record_bests(
             connection, gym_id, entry["variation_id"], entry["equipment"],
@@ -546,7 +552,7 @@ def record_bests(
 
 def previous_sets(
     connection: sqlite3.Connection, gym_id: int, variation_id: int, equipment: str,
-    manufacturer: str, label: str, tracking_type: str,
+    manufacturer: str, label: str, tracking_type: str, side: str | None = None,
 ) -> list[dict[str, Any]]:
     """Completed sets of the last matching Workout Exercise in a completed workout.
 
@@ -561,12 +567,14 @@ def previous_sets(
              AND we.manufacturer_snapshot = ? AND we.label_snapshot = ?
              AND we.tracking_type_snapshot = ?
              AND EXISTS (SELECT 1 FROM workout_sets s
-                         WHERE s.workout_exercise_id = we.id AND s.completed = 1)
+                         WHERE s.workout_exercise_id = we.id AND s.completed = 1
+                         AND (? IS NULL OR COALESCE(s.side, 'both') = ?))
            ORDER BY w.completed_at DESC, w.id DESC, we.position DESC LIMIT 1""",
-        (gym_id, variation_id, equipment, manufacturer, label, tracking_type),
+        (gym_id, variation_id, equipment, manufacturer, label, tracking_type, side, side),
     ).fetchone()
     return [
         item for item in sets_for_exercise(connection, previous["id"]) if item["completed"]
+        and (side is None or (item["side"] or "both") == side)
     ] if previous else []
 
 
@@ -1366,7 +1374,7 @@ def exercise_progress(
     if not variation:
         raise LookupError("Exercise variation not found.")
     points = rows(connection.execute(
-        """SELECT w.id AS workout_id, w.started_at,
+        """SELECT w.id AS workout_id, w.started_at, s.side,
                   MAX(s.weight) AS best_weight, MAX(s.result) AS best_result,
                   COUNT(s.id) AS completed_sets
            FROM workouts w
@@ -1377,7 +1385,7 @@ def exercise_progress(
              AND (? IS NULL OR e.equipment_snapshot = ?)
              AND (? IS NULL OR e.manufacturer_snapshot = ?)
              AND (? IS NULL OR e.label_snapshot = ?)
-           GROUP BY w.id ORDER BY w.started_at, w.id""",
+           GROUP BY w.id, s.side ORDER BY w.started_at, w.id, s.side""",
         (variation_id, gym_id, gym_id, equipment, equipment,
          manufacturer, manufacturer, label, label),
     ))

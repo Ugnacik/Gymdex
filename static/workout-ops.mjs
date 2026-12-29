@@ -47,7 +47,7 @@ function adoptEntry(data, entry) {
   const local = entry && entryOf(data, entry.id);
   if (!local) return;
   for (const key of ["variation_id", "exercise_name", "variation_name", "equipment", "manufacturer", "label",
-    "tracking_type", "assisted", "previous_sets", "record_bests"]) if (key in entry) local[key] = entry[key];
+    "tracking_type", "assisted", "previous_sets", "previous_by_side", "record_bests"]) if (key in entry) local[key] = entry[key];
 }
 
 // Data, drafts and screen follow the server id first; then the outbox maps it for later changes.
@@ -64,7 +64,7 @@ export const workoutOps = {
       const id = outbox.resolve(op.entryId);
       if (entryOf(data, id)) return;
       data.workout_exercises.push({ ...op.entry, id, position: data.workout_exercises.length + 1, note: "",
-        previous_sets: [], record_bests: {},
+        previous_sets: [], previous_by_side: {}, record_bests: {},
         sets: op.setIds.map((setId, index) => blankSet(outbox.resolve(setId), index + 1)) });
     },
     request: (op) => ({ method: "POST", path: `/api/workouts/${op.workoutId}/exercises`, body: { ...op.body, request_id: op.request_id } }),
@@ -166,7 +166,7 @@ export const workoutOps = {
       if (!entry || entry.variation_id === op.entry.variation_id && entry.equipment === op.entry.equipment
         && entry.manufacturer === op.entry.manufacturer && entry.label === op.entry.label) return;
       const clears = entry.tracking_type !== op.entry.tracking_type || Boolean(entry.assisted) !== Boolean(op.entry.assisted);
-      Object.assign(entry, op.entry, { previous_sets: [], record_bests: {} });
+      Object.assign(entry, op.entry, { previous_sets: [], previous_by_side: {}, record_bests: {} });
       if (clears) entry.sets = entry.sets.map((set) => ({ ...set, weight: null, result: null, effort: null, completed: false }));
     },
     request: (op, outbox) => ({ method: "PUT", path: `/api/workouts/${op.workoutId}/exercises/${outbox.resolve(op.entryId)}/replace`, body: op.body }),
@@ -177,7 +177,7 @@ export const workoutOps = {
     apply(data, op, outbox) {
       const entry = entryOf(data, outbox.resolve(op.entryId));
       // Last workout and bests belong to the old machine; the server's answer brings the new one's.
-      if (entry) Object.assign(entry, op.body, { previous_sets: [], record_bests: {} });
+      if (entry) Object.assign(entry, op.body, { previous_sets: [], previous_by_side: {}, record_bests: {} });
     },
     request: (op, outbox) => ({ method: "PUT", path: `/api/workouts/${op.workoutId}/exercises/${outbox.resolve(op.entryId)}/configuration`, body: op.body }),
     done(op, answer, outbox) { adoptEntry(outbox.context.data(), answer?.entry); outbox.context.changed?.(); },

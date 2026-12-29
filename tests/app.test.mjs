@@ -1371,6 +1371,7 @@ test('progress shows a chart and numeric history for an exercise', async () => {
     urls.push(url);
     if (url.startsWith('/api/catalog')) return response({ catalog: [{ id: 17, exercise_name: 'Leg Press', variation_name: 'Standard', equipment: ['Machine'] }] });
     return response({ variation_id: 17, exercise_name: 'Leg Press', variation_name: 'Standard', tracking_type: 'repetitions', points: [
+      { workout_id: 1, started_at: '2026-09-21 10:00:00', side: 'left', best_weight: 35, best_result: 6, completed_sets: 1 },
       { workout_id: 1, started_at: '2026-09-21 10:00:00', best_weight: 80, best_result: 8, completed_sets: 3 },
       { workout_id: 2, started_at: '2026-09-22 10:00:00', best_weight: 90, best_result: 10, completed_sets: 3 },
     ] });
@@ -1381,6 +1382,10 @@ test('progress shows a chart and numeric history for an exercise', async () => {
   assert.match(nodes['#progress-results'].innerHTML, /90 kg/);
   assert.match(nodes['#progress-results'].innerHTML, /10<\/td>/);
   assert.match(nodes['#progress-results'].innerHTML, /Completed workout progress/);
+  assert.doesNotMatch(nodes['#progress-results'].innerHTML, /35 kg/);
+  nodes['#progress-results'].events.change({ target: { id: 'progress-side', value: 'left' } });
+  assert.match(nodes['#progress-results'].innerHTML, /35 kg/);
+  assert.doesNotMatch(nodes['#progress-results'].innerHTML, /90 kg|80 kg/);
 });
 
 for (const [skipped, notice] of [[0, 'Workout repeated. Sets are ready to log.'],
@@ -1582,7 +1587,7 @@ test('duration sets distinguish the current side from last workout even when unt
       sets: [{ id: 2, position: 1, weight: null, result: null, completed: false, side }] }] });
     const html = app.nodes['#app'].innerHTML;
     assert.ok(html.includes(`<strong class="current-side">${label}</strong>`));
-    assert.match(html, /Last workout: Left · 0 kg × 7 sec/);
+    assert.doesNotMatch(html, /Last workout: Left|fill-previous/);
   }
 });
 

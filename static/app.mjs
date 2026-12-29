@@ -775,7 +775,7 @@ function openExerciseMenu(entryId) {
       </select>
     </label>
     <div class="exercise-menu">
-      ${entry.variation_id ? `<button type="button" class="exercise-menu-item" data-active-progress="${entry.variation_id}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}
+      ${entry.variation_id ? `<button type="button" class="exercise-menu-item" data-active-progress="${entry.variation_id}" data-progress-side="${setSide(entry.sets[0] ?? {}) ?? "both"}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}
       <button type="button" class="exercise-menu-item" data-change-variation="${entry.id}" aria-label="Change variation of ${name}">Change variation</button>
       <button type="button" class="exercise-menu-item" data-replace-exercise="${entry.id}" aria-label="Replace ${name}">Replace exercise</button>
       <button type="button" class="exercise-menu-item" data-reorder-exercises="${entry.id}" ${count < 2 ? "disabled" : ""}>Reorder exercises</button>
@@ -830,7 +830,7 @@ function exerciseAction(button) {
   if (data.changeMachine) return changeMachine(Number(data.changeMachine));
   if (data.addNote) return addExerciseNote(Number(data.addNote));
   if (data.activeProgress) return openProgress(Number(data.activeProgress), state.data.active_workout.gym_id, {
-    equipment: data.progressEquipment, manufacturer: data.progressManufacturer, label: data.progressLabel });
+    side: data.progressSide, equipment: data.progressEquipment, manufacturer: data.progressManufacturer, label: data.progressLabel });
 }
 
 function restDurationOptions(duration) {
@@ -1057,7 +1057,7 @@ function renderHistoryDetail(data, canRepeat) {
     <div class="exercise-list">${entries.length ? entries.map((entry) => `
       <article class="exercise-entry">
         ${renderHistoryNote(`exercise:${entry.id}`, entry.note, "note", ` for ${exerciseDisplayName(entry)}`)}
-        <div class="history-exercise-heading"><h3>${escapeHtml(exerciseDisplayName(entry))}</h3>${entry.variation_id ? `<button type="button" class="text-button" data-progress-variation="${entry.variation_id}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}</div>
+        <div class="history-exercise-heading"><h3>${escapeHtml(exerciseDisplayName(entry))}</h3>${entry.variation_id ? `<button type="button" class="text-button" data-progress-variation="${entry.variation_id}" data-progress-side="${entry.sets[0]?.side ?? "both"}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}</div>
         <p class="meta">${escapeHtml(configurationLabel(entry))}</p>
         ${entry.sets.length ? `<ol class="history-sets">${entry.sets.map((set, index, sets) => {
           const label = setLabels(sets.map((item) => item.set_type ?? null), { short: false })[index];
@@ -1243,7 +1243,7 @@ function openHistory(initialWorkoutId = null) {
     if (progress) {
       dialog.close();
       openProgress(Number(progress.dataset.progressVariation), selectedDetail?.workout.gym_id, {
-        equipment: progress.dataset.progressEquipment,
+        side: progress.dataset.progressSide, equipment: progress.dataset.progressEquipment,
         manufacturer: progress.dataset.progressManufacturer,
         label: progress.dataset.progressLabel,
       });
@@ -1508,6 +1508,20 @@ async function openProgress(initialVariationId = null, initialGymId = null, init
   const results = find("#progress-results");
   let config = initialConfig;
   let currentData = null;
+  let side = initialConfig?.side;
+  let visiblePoints = [];
+  function renderProgress() {
+    const sides = new Set(currentData.points.map(point => point.side ?? "both"));
+    if (initialConfig?.side && config) sides.add(initialConfig.side);
+    if (!sides.has(side)) side = currentData.points.at(-1)?.side ?? "both";
+    visiblePoints = currentData.points.filter(point => (point.side ?? "both") === side);
+    const options = [["both", "Both sides"], ["right", "Right side"], ["left", "Left side"]]
+      .filter(([value]) => sides.has(value))
+      .map(([value, name]) => `<option value="${value}" ${value === side ? "selected" : ""}>${name}</option>`).join("");
+    const selector = sides.size > 1 ? `<label class="field progress-metric">Side<select id="progress-side">${options}</select></label>`
+      : side === "both" ? "" : `<p>${sideText(side)} side</p>`;
+    results.innerHTML = selector + renderProgressData({ ...currentData, points: visiblePoints }, metric);
+  }
   let metric = "best_result";
   let request = 0;
   let pointRequest = 0;
@@ -1519,13 +1533,15 @@ async function openProgress(initialVariationId = null, initialGymId = null, init
     loadProgress();
   });
   results.addEventListener("change", (event) => {
-    if (event.target.id !== "progress-metric" || !currentData) return;
+    if (!currentData) return;
+    if (event.target.id === "progress-side") side = event.target.value;
+    else if (event.target.id === "progress-metric") metric = event.target.value;
+    else return;
     pointRequest++;
-    metric = event.target.value;
-    results.innerHTML = renderProgressData(currentData, metric);
+    renderProgress();
   });
   async function showProgressPoint(target) {
-    const point = currentData?.points[Number(target.dataset.progressPoint)];
+    const point = visiblePoints[Number(target.dataset.progressPoint)];
     if (!point) return;
     const version = ++pointRequest;
     const selectedConfig = config && { ...config };
@@ -1535,10 +1551,12 @@ async function openProgress(initialVariationId = null, initialGymId = null, init
     try {
       const detail = await api(`/api/history/${point.workout_id}`);
       if (version !== pointRequest || !dialog.open) return;
+      const matchesPoint = set => set.completed && set.set_type !== "warmup" && (set.side ?? "both") === side;
       const entries = detail.workout_exercises.filter(entry => entry.variation_id === variationId
+        && entry.sets.some(matchesPoint)
         && (!selectedConfig || ["equipment", "manufacturer", "label"].every(field => (entry[field] ?? "") === (selectedConfig[field] ?? ""))));
       panel.innerHTML = `<p><strong>${escapeHtml(formatLocalDateTime(point.started_at))}</strong> · ${escapeHtml(detail.workout.gym_name)}</p>
-        ${entries.map(entry => `<p>${escapeHtml(configurationLabel(entry))}</p><ul>${entry.sets.filter(set => set.completed && set.set_type !== "warmup").map(set =>
+        ${entries.map(entry => `<p>${escapeHtml(configurationLabel(entry))}</p><ul>${entry.sets.filter(matchesPoint).map(set =>
           `<li>${set.side ? `${sideText(set.side)} · ` : ""}${set.result} ${entry.tracking_type === "duration" ? "seconds" : "reps"} · ${set.weight === null ? "No weight recorded" : `${Math.abs(set.weight)} kg${set.weight < 0 ? " assistance" : ""}`}${set.effort ? ` · ${effortText(set.effort)}` : ""}</li>`).join("")}</ul>`).join("") || "<p>No matching completed sets remain.</p>"}`;
       panel.scrollIntoView?.({ block: "nearest" });
     } catch (error) { if (version === pointRequest && dialog.open) panel.textContent = error.message; }
@@ -1566,7 +1584,7 @@ async function openProgress(initialVariationId = null, initialGymId = null, init
       if (version !== request) return;
       currentData = data;
       message.textContent = "";
-      results.innerHTML = renderProgressData(data, metric);
+      renderProgress();
     } catch (error) { if (version === request) message.textContent = error.message; }
   }
   form.addEventListener("submit", (event) => { event.preventDefault(); loadProgress(); });
@@ -2716,7 +2734,10 @@ async function addConfiguredExercise(event, { manufacturer, label }) {
 }
 
 function renderSet(entry, set, index) {
-  const previous = entry.previous_sets[index];
+  const side = setSide(set);
+  const matching = entry.previous_by_side?.[side ?? "both"]
+    ?? entry.previous_sets.filter(item => (item.side ?? null) === side);
+  const previous = matching[entry.sets.slice(0, index).filter(item => setSide(item) === side).length];
   const unit = entry.tracking_type === "duration" ? "sec" : "reps";
   const name = setName(entry, index);
   // Negative weights recorded before assistance moved to the variation stay assisted.
@@ -2724,7 +2745,6 @@ function renderSet(entry, set, index) {
   const assisted = Boolean(entry.assisted) || set.weight < 0 || draft?.assistance === true;
   // A draft from before Effort existed has no effort key and shows the saved one.
   const effort = draft && "effort" in draft ? draft.effort : set.effort ?? null;
-  const side = setSide(set);
   const showSide = showsSides(entry);
   const setType = setTypeOf(set);
   const label = setLabels(entry.sets.map(setTypeOf))[index];

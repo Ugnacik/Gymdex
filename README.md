@@ -590,7 +590,10 @@ on **Record sides**. Each set's number gets a small **R** (red) or **L** (purple
 using last workout’s sides when available, otherwise alternating from R. The current side is shown above the inputs. Tap the number to switch the side, and **Add set** takes the
 other side of the set above. The next workout with that Exercise Configuration starts its
 sets with last time's sides, so "Last workout" compares right with right and
-left with left. Turning the switch off returns the sets to both sides. In
+left with left. Both sides has its own previous sets too. Progress charts,
+set counts and personal records are separate for each side and for both sides.
+Turning the switch off returns all sets of this exercise in the active workout
+to both sides. Past workouts keep their original side tags. In
 completed workouts, **Edit set** can change a set's side.
 
 ## Set types

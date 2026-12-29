@@ -142,6 +142,23 @@ class SetTests(unittest.TestCase):
         self.save_effort(self.first_set(self.add_exercise(self.plank, 'Bodyweight')), side=None)
         self.assertIsNone(db.add_set(self.connection, db.bootstrap(self.connection)['workout_exercises'][1]['id'])['side'])
 
+    def test_progress_and_previous_sets_separate_both_left_and_right(self):
+        self.save_effort(self.first_set(), weight=80)
+        db.complete_workout(self.connection, self.workout['id'])
+        self.workout = db.start_workout(self.connection, self.gym['id'])
+        entry = self.add_exercise(self.press, 'Barbell')
+        self.save_effort(self.first_set(entry), side='left', weight=30)
+        self.save_effort(db.add_set(self.connection, entry['id']), side='right', weight=35)
+        db.complete_workout(self.connection, self.workout['id'])
+        points = db.exercise_progress(self.connection, self.press['id'])['points']
+        self.assertEqual([(p['side'], p['best_weight'], p['completed_sets']) for p in points],
+                         [(None, 80, 1), ('left', 30, 1), ('right', 35, 1)])
+        self.workout = db.start_workout(self.connection, self.gym['id'])
+        self.add_exercise(self.press, 'Barbell')
+        previous = db.bootstrap(self.connection)['workout_exercises'][0]['previous_by_side']
+        self.assertEqual({key: [s['weight'] for s in sets] for key, sets in previous.items()},
+                         {'both': [80], 'left': [30], 'right': [35]})
+
     def test_new_slots_take_sides_from_last_workout_then_alternate(self):
         self.save_effort(self.first_set(), side='left')
         self.save_effort(db.add_set(self.connection, self.entry['id']), side='left')
