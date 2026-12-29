@@ -1,26 +1,12 @@
-import json
-import io
-import tempfile
-import unittest
-from pathlib import Path
-from types import SimpleNamespace
-
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class HistoryTests(unittest.TestCase):
+class HistoryTests(ApiTestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'history.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         self.other = db.create_gym(self.connection, 'Other gym')
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
 
     def workout(self, gym=None, started='2026-09-22 10:00:00', completed=True):
         item = db.start_workout(self.connection, (gym or self.gym)['id'])
@@ -30,28 +16,19 @@ class HistoryTests(unittest.TestCase):
             db.complete_workout(self.connection, item['id'])
         return item
 
-    def request(self, path):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        handler.do_GET()
-        return response[0]
-
     def test_history_excludes_active_and_canceled_workouts(self):
         completed = self.workout()
         canceled = self.workout(completed=False)
         db.cancel_workout(self.connection, canceled['id'])
         active = self.workout(completed=False)
-        status, page = self.request('/api/history')
+        status, page = self.request('GET', '/api/history')
         self.assertEqual(status, 200)
         self.assertEqual([w['id'] for w in page['workouts']], [completed['id']])
         self.assertEqual(page['workouts'][0]['exercise_count'], 0)
         self.assertEqual(page['workouts'][0]['completed_set_count'], 0)
         self.assertIsNone(page['next_offset'])
         for workout_id in (active['id'], 9999):
-            self.assertEqual(self.request(f'/api/history/{workout_id}')[0], 404)
+            self.assertEqual(self.request('GET', f'/api/history/{workout_id}')[0], 404)
         self.assertEqual(db.completed_workout(self.connection, completed['id'])['workout_exercises'], [])
 
     def test_workouts_are_named_by_muscle_groups_of_completed_sets_most_sets_first(self):
@@ -71,8 +48,8 @@ class HistoryTests(unittest.TestCase):
         train(('Dip', 'Standard'), 1)
         train(('Deadlift', 'Conventional'), 0)  # Skipped: its Muscle Groups were not trained.
         db.complete_workout(self.connection, workout['id'])
-        self.assertEqual(self.request('/api/history')[1]['workouts'][0]['muscle_groups'], ['Triceps', 'Chest'])
-        self.assertEqual(self.request(f'/api/history/{workout["id"]}')[1]['workout']['muscle_groups'], ['Triceps', 'Chest'])
+        self.assertEqual(self.request('GET', '/api/history')[1]['workouts'][0]['muscle_groups'], ['Triceps', 'Chest'])
+        self.assertEqual(self.request('GET', f'/api/history/{workout["id"]}')[1]['workout']['muscle_groups'], ['Triceps', 'Chest'])
 
     def test_pagination_is_stable_for_matching_timestamps(self):
         ids = [self.workout()['id'] for _ in range(23)]
@@ -90,15 +67,15 @@ class HistoryTests(unittest.TestCase):
         last = self.workout(started='2026-09-22 21:59:59')
         self.workout(started='2026-09-22 22:00:00')
         self.workout(gym=self.other, started='2026-09-22 10:00:00')
-        status, page = self.request(f'/api/history?gym_id={self.gym["id"]}'
-                                    '&start=2026-09-20T22:00:00.000Z&end=2026-09-22T22:00:00.000Z')
+        status, page = self.request('GET', f'/api/history?gym_id={self.gym["id"]}'
+                                           '&start=2026-09-20T22:00:00.000Z&end=2026-09-22T22:00:00.000Z')
         self.assertEqual(status, 200)
         self.assertEqual([w['id'] for w in page['workouts']], [last['id'], first['id']])
         self.assertEqual(len(db.workout_history(self.connection, start='2026-09-22T22:00:00Z')['workouts']), 1)
         self.assertEqual(len(db.workout_history(self.connection, end='2026-09-20T22:00:00Z')['workouts']), 1)
         # Offsets are converted to UTC: the same bounds written as local midnights at UTC+2.
-        status, page = self.request(f'/api/history?gym_id={self.gym["id"]}'
-                                    '&start=2026-09-21T00:00:00%2B02:00&end=2026-09-23T00:00:00%2B02:00')
+        status, page = self.request('GET', f'/api/history?gym_id={self.gym["id"]}'
+                                           '&start=2026-09-21T00:00:00%2B02:00&end=2026-09-23T00:00:00%2B02:00')
         self.assertEqual([w['id'] for w in page['workouts']], [last['id'], first['id']])
 
     def test_invalid_filters_and_ids_return_errors(self):
@@ -109,9 +86,9 @@ class HistoryTests(unittest.TestCase):
                       'start=2026-09-22T00:00:00Z&end=2026-09-21T00:00:00Z',
                       'start=2026-09-22T00:00:00Z&end=2026-09-22T00:00:00Z'):
             with self.subTest(query=query):
-                self.assertEqual(self.request('/api/history?' + query)[0], 400)
-        self.assertEqual(self.request('/api/history/invalid')[0], 400)
-        self.assertEqual(self.request('/api/history/999999999999999999999')[0], 404)
+                self.assertEqual(self.request('GET', '/api/history?' + query)[0], 400)
+        self.assertEqual(self.request('GET', '/api/history/invalid')[0], 400)
+        self.assertEqual(self.request('GET', '/api/history/999999999999999999999')[0], 404)
 
     def test_detail_preserves_snapshots_set_order_and_completion(self):
         workout = self.workout(completed=False)
@@ -132,7 +109,7 @@ class HistoryTests(unittest.TestCase):
         self.connection.execute("UPDATE exercise_variations SET name = 'Changed' WHERE id = ?", (press['id'],))
         self.connection.execute("UPDATE gym_exercise_profiles SET label = 'Changed'")
         self.connection.commit()
-        status, detail = self.request(f'/api/history/{workout["id"]}')
+        status, detail = self.request('GET', f'/api/history/{workout["id"]}')
         self.assertEqual(status, 200)
         entries = detail['workout_exercises']
         self.assertEqual([e['id'] for e in entries], [entry['id'], duration['id']])
@@ -152,21 +129,15 @@ class HistoryTests(unittest.TestCase):
             db.update_set(self.connection, first['id'], dict(weight=1, result=1, completed=True))
 
 
-class CompletedWorkoutSetsTests(unittest.TestCase):
+class CompletedWorkoutSetsTests(ApiTestCase):
     """Completed Workouts can gain and lose sets, and can be deleted as a whole."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.connection = db.connect(Path(self.directory.name) / 'corrections.sqlite3')
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.press = next(v for v in catalog if v['exercise_name'] == 'Bench Press'
                           and v['variation_name'] == 'Standard')
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
 
     def completed(self, *results, weight=60, complete=True):
         """A Completed Workout with one Bench Press Workout Exercise and completed sets."""
@@ -194,16 +165,8 @@ class CompletedWorkoutSetsTests(unittest.TestCase):
     def test_a_retried_add_set_with_the_same_request_id_adds_one_set(self):
         workout, entry = self.completed(8)
         path = f"/api/history/{workout['id']}/exercises/{entry['id']}/sets"
-        answers = []
-        for request_id in ('tap-1', 'tap-1', 'tap-2'):
-            handler = object.__new__(GymdexHandler)
-            handler.server = SimpleNamespace(db_path=Path(self.directory.name) / 'corrections.sqlite3')
-            handler.path, handler.command = path, 'POST'
-            body = json.dumps({'request_id': request_id}).encode()
-            handler.headers = {'Content-Length': str(len(body))}
-            handler.rfile = io.BytesIO(body)
-            handler._json = lambda data, status=200: answers.append((int(status), data))
-            handler.do_POST()
+        answers = [self.request('POST', path, {'request_id': key}) for key in ('tap-1', 'tap-1', 'tap-2')]
+        self.assertEqual([status for status, _ in answers], [201, 201, 201])
         self.assertEqual(answers[0], answers[1])
         self.assertEqual([position for position, *_ in self.sets(entry)], [1, 2, 3])
 

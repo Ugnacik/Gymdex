@@ -1,8 +1,9 @@
 import csv
-from io import StringIO
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from io import StringIO
 from pathlib import Path
 
 from gymdex import db
@@ -113,7 +114,7 @@ class ExportAndBackupTests(unittest.TestCase):
             copy_database(bad, self.path, replace=True)
         self.assertEqual([gym["name"] for gym in db.bootstrap(self.connection)["gyms"]], ["Home"])
         wrong_schema = Path(self.directory.name) / "wrong-schema.sqlite3"
-        with sqlite3.connect(wrong_schema) as empty:
+        with closing(sqlite3.connect(wrong_schema)) as empty, empty:
             for table in ("gyms", "workouts", "workout_exercises", "workout_sets"):
                 empty.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY)")
         with self.assertRaisesRegex(ValueError, "Not a compatible Gymdex database"):

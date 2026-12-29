@@ -1,32 +1,19 @@
-import io
-import json
-import tempfile
-import unittest
-from pathlib import Path
-from types import SimpleNamespace
-
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 STARTER_EQUIPMENT = ['Barbell', 'Bodyweight', 'Cable', 'Dumbbell', 'Machine', 'Rope']
 
 
-class SuggestionTests(unittest.TestCase):
+class SuggestionTests(ApiTestCase):
     """Suggestions offered by the custom exercise form and the Exercise Configuration form."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.connection = db.connect(Path(self.directory.name) / 'suggestions.sqlite3')
-        db.initialize(self.connection)
+        super().setUp()
         self.home = db.create_gym(self.connection, 'Home')
         self.other = db.create_gym(self.connection, 'Other')
         catalog = db.catalog_for_gym(self.connection, self.home['id'])['catalog']
         self.leg_press = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Leg Press', 'Standard'))
         self.press = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Bench Press', 'Standard'))
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
 
     def configure(self, gym, variation, equipment, manufacturer='', label='', complete=True):
         """Save an Exercise Configuration by adding it to a Workout at the gym."""
@@ -107,20 +94,9 @@ class SuggestionTests(unittest.TestCase):
 
         self.assertEqual(self.suggestions('Leg Press')['manufacturers'], ['Cybex'])
 
-
     def test_the_picker_catalog_route_includes_suggestions(self):
         self.configure(self.home, self.press, 'Barbell', 'Eleiko', 'Rack 2')
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=Path(self.directory.name) / 'suggestions.sqlite3')
-        handler.path = f'/api/catalog?gym_id={self.other["id"]}'
-        handler.headers = {'Content-Length': '0'}
-        handler.rfile = io.BytesIO(b'')
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), json.loads(json.dumps(data))))
-
-        handler.do_GET()
-
-        status, body = response[0]
+        status, body = self.request('GET', f'/api/catalog?gym_id={self.other["id"]}')
         self.assertEqual(status, 200)
         self.assertEqual(body['suggestions']['equipment'], STARTER_EQUIPMENT)
         self.assertEqual(body['suggestions']['manufacturers'], ['Eleiko'])

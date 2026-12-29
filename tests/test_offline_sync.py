@@ -1,42 +1,19 @@
-import io
 import json
-import tempfile
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class OfflineSyncTests(unittest.TestCase):
+class OfflineSyncTests(ApiTestCase):
     """What the phone's outbox relies on: idempotent adds and finish, and full entries in answers."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'offline.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.curl = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Biceps Curl', 'Standing'))
         self.workout = db.start_workout(self.connection, self.gym['id'])
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def add_curl(self, request_id='outbox-1'):
         return self.request('POST', f"/api/workouts/{self.workout['id']}/exercises", {
@@ -78,18 +55,10 @@ class OfflineSyncTests(unittest.TestCase):
         first = self.request('POST', route, {'request_id': 'before-restart'})
         importlib.reload(server)  # A new server process remembers nothing in memory.
         try:
-            handler = object.__new__(server.GymdexHandler)
-            handler.server = SimpleNamespace(db_path=self.path)
-            handler.path = route
-            body = json.dumps({'request_id': 'before-restart'}).encode()
-            handler.headers = {'Content-Length': str(len(body))}
-            handler.rfile = io.BytesIO(body)
-            again = []
-            handler._json = lambda data, status=200: again.append((int(status), data))
-            handler.do_POST()
+            again = self.request('POST', route, {'request_id': 'before-restart'})
         finally:
             importlib.reload(server)
-        self.assertEqual(again[0], first)
+        self.assertEqual(again, first)
         self.assertEqual(self.set_count(added['id']), 2)
 
     def crash_after_remember(self, method, path, payload):

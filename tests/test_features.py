@@ -1,42 +1,21 @@
 import io
-import json
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 from gymdex import db
 from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class FeatureTests(unittest.TestCase):
+class FeatureTests(ApiTestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'features.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         self.other_gym = db.create_gym(self.connection, 'Other')
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.press = next(item for item in catalog if item['exercise_name'] == 'Bench Press'
                           and item['variation_name'] == 'Standard')
         self.plank = next(item for item in catalog if item['tracking_type'] == 'duration')
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def workout_with_set(self, gym_id=None, variation=None, equipment='Barbell',
                          weight=40, result=8, completed=True):

@@ -1,44 +1,20 @@
-import io
-import json
 import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class RoutineTests(unittest.TestCase):
+class RoutineTests(ApiTestCase):
     """A Routine is a saved plan of Exercise Configurations and set counts for one Gym."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'routines.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.home = db.create_gym(self.connection, 'Home')
         self.other = db.create_gym(self.connection, 'Other')
         catalog = db.catalog_for_gym(self.connection, self.home['id'])['catalog']
         self.press = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Bench Press', 'Standard'))
         self.plank = next(v for v in catalog if v['exercise_name'] == 'Plank')
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def completed_workout(self, gym=None, sets=((60, 5, True), (60, 5, True), (60, 4, False))):
         """A completed workout with Bench Press (Rack 1) and Plank at the gym."""

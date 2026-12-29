@@ -1,42 +1,18 @@
-import io
-import json
-import tempfile
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class ChangeConfigurationTests(unittest.TestCase):
+class ChangeConfigurationTests(ApiTestCase):
     """A Workout Exercise in the Active Workout can switch to another Exercise Configuration
     (equipment, manufacturer, machine label) of its Variation, keeping its sets and note."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'change.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.press = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Bench Press', 'Standard'))
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def configurations(self):
         return [(row['equipment'], row['manufacturer'], row['label'], row['archived_at'] is not None)

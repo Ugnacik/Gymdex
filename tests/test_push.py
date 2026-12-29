@@ -1,4 +1,3 @@
-import base64
 import io
 import json
 import os
@@ -7,10 +6,11 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 from gymdex import db, push
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 if push.available():
     from cryptography.hazmat.primitives import hashes, serialization
@@ -92,19 +92,23 @@ class VapidTests(unittest.TestCase):
                       f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
 
 
-class ReminderTests(unittest.TestCase):
+class PushTransportTests(unittest.TestCase):
+    def test_a_rejected_push_closes_the_response_and_returns_its_status(self):
+        url = "https://push.invalid/gone"
+        body = io.BytesIO(b"Gone")
+        error = HTTPError(url, 410, "Gone", {}, body)
+        self.addCleanup(error.close)
+        with patch("urllib.request.urlopen", side_effect=error):
+            self.assertEqual(push.post(url, b"message", {}), 410)
+        self.assertTrue(body.closed)
+
+
+class ReminderTests(ApiTestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / "push.sqlite3"
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, "Home")
         self.workout = db.start_workout(self.connection, self.gym["id"])
         self.started = push.server_time(self.workout["started_at"])
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
 
     def due(self, at):
         messages, next_due = push.due_messages(self.connection, at)
@@ -135,7 +139,7 @@ class ReminderTests(unittest.TestCase):
         self.connection.commit()
         # A new connection stands in for a restarted server: the next reminder is still hour two.
         self.connection.close()
-        self.connection = db.connect(self.path)
+        self.connection = self.connect()
         self.assertEqual(self.due(self.started + 3700), ([], self.started + 7200))
         self.assertEqual(self.due(self.started + 7200)[0], ["hourly"])
 
@@ -158,18 +162,6 @@ class ReminderTests(unittest.TestCase):
         later = db.start_workout(self.connection, self.gym["id"])
         self.connection.execute("UPDATE workouts SET started_at = datetime(started_at, '+30 minutes') WHERE id = ?", (later["id"],))
         self.assertEqual(self.due(self.started + 1900), ([], self.started + 1800 + 3600))
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {"Content-Length": str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f"do_{method}")()
-        return response[0]
 
     def test_phones_subscribe_unsubscribe_and_report_rests_over_http(self):
         keys = {"p256dh": push.b64url(b"\x04" + bytes(64)), "auth": push.b64url(bytes(16))}
@@ -194,14 +186,11 @@ class ReminderTests(unittest.TestCase):
 
 
 @unittest.skipUnless(push.available(), "cryptography is not installed")
-class DeliveryTests(unittest.TestCase):
+class DeliveryTests(ApiTestCase):
     """Sends real HTTP requests to a stand-in push service on localhost."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / "push.sqlite3"
-        with db.connect(self.path) as connection:
-            db.initialize(connection)
+        super().setUp()
         received = self.received = []
 
         class PushService(BaseHTTPRequestHandler):
@@ -214,22 +203,17 @@ class DeliveryTests(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
-        self.service = HTTPServer(("127.0.0.1", 0), PushService)
+        self.service = self.enterContext(HTTPServer(("127.0.0.1", 0), PushService))
         threading.Thread(target=self.service.serve_forever, daemon=True).start()
+        self.addCleanup(self.service.shutdown)
         self.base = f"http://127.0.0.1:{self.service.server_port}"
-        self.vapid = push.Vapid.load_or_create(Path(self.directory.name) / "vapid.pem")
-
-    def tearDown(self):
-        self.service.shutdown()
-        self.service.server_close()
-        self.directory.cleanup()
+        self.vapid = push.Vapid.load_or_create(self.path.with_name("vapid.pem"))
 
     def subscribe(self, path):
         key, auth, keys = new_subscriber()
-        with db.connect(self.path) as connection:
-            connection.execute("INSERT INTO push_subscriptions(endpoint, p256dh, auth) VALUES (?, ?, ?)",
-                               (self.base + path, keys["p256dh"], keys["auth"]))
-        connection.close()
+        with self.connection:
+            self.connection.execute("INSERT INTO push_subscriptions(endpoint, p256dh, auth) VALUES (?, ?, ?)",
+                                    (self.base + path, keys["p256dh"], keys["auth"]))
         return key, auth
 
     def test_due_rest_reaches_the_phone_and_ended_subscriptions_are_forgotten(self):
@@ -237,11 +221,10 @@ class DeliveryTests(unittest.TestCase):
         self.subscribe("/gone")
         clock = [1_000_000.0]
         notifier = push.Notifier(self.path, self.vapid, clock=lambda: clock[0])
-        with db.connect(self.path) as connection:
-            gym = db.create_gym(connection, "Home")
-            db.start_workout(connection, gym["id"])
-            push.set_rest(connection, 30_000, clock[0])
-        connection.close()
+        with self.connection:
+            gym = db.create_gym(self.connection, "Home")
+            db.start_workout(self.connection, gym["id"])
+            push.set_rest(self.connection, 30_000, clock[0])
         notifier.tick()
         self.assertEqual(self.received, [])
         clock[0] += 31
@@ -253,9 +236,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(headers["Topic"], "gymdex-rest")
         self.assertTrue(headers["Authorization"].startswith("vapid t="))
         self.assertEqual(json.loads(decrypt(body, key, auth))["title"], "Rest over")
-        with db.connect(self.path) as connection:
-            left = [row[0] for row in connection.execute("SELECT endpoint FROM push_subscriptions")]
-        connection.close()
+        left = [row[0] for row in self.connection.execute("SELECT endpoint FROM push_subscriptions")]
         self.assertEqual(left, [self.base + "/phone"])
 
 
