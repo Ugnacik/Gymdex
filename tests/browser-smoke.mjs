@@ -632,6 +632,7 @@ try {
   await readQuestion();
   await page.locator('.confirm-sheet', { hasText: 'Discard reordering exercises?' }).getByRole('button', { name: 'Discard change' }).click();
   await page.locator('#sync-status[data-sync="synced"]').waitFor();
+  await page.waitForFunction(() => document.querySelector('.exercise-summary h3')?.textContent === 'Bench Press');
   check('Discard asks, then shows the server order again', await page.locator('.exercise-summary h3').first().innerText() === 'Bench Press');
   await page.unroute('**/api/workout-exercises/1');
   // Like Strong: hold an exercise name and drag in the same touch. The list opens with it lifted,
@@ -931,11 +932,18 @@ try {
   check('Edit selects the recorded Weight in History', await historySet.locator('[name=weight]').evaluate(input =>
     input.selectionStart === 0 && input.selectionEnd === input.value.length));
   await historySet.locator('[data-weight-delta="-1.25"]').tap();
+  await historySet.locator('[data-rep-delta="-1"]').tap();
+  check('History can adjust reps before saving', await historySet.locator('[name=result]').inputValue() === '7');
   check('History uses the saved increment after reload', await historySet.locator('[name=weight]').inputValue() === '44.25');
   await historySet.locator('[data-cancel-edit]').click();
   await page.locator('#close-history').click();
   check('Cancelling a Weight adjustment leaves History intact',
     (await read(`/api/history/${historyWorkoutId}`)).workout_exercises[0].sets[0].weight === 45.5);
+  await set.locator('[data-rep-delta="1"]').tap();
+  check('Blank reps adjust from Last workout and leave weight and Done untouched',
+    await set.locator('[name=result]').inputValue() === '9' && await set.locator('[name=weight]').inputValue() === ''
+    && !await set.locator('[name=completed]').isChecked());
+  await set.locator('[name=result]').fill('');
   await set.locator('[data-weight-delta="1.25"]').tap();
   check('An empty Set adjusts Last workout Weight only', await set.locator('[name=weight]').inputValue() === '46.75'
     && await set.locator('[name=result]').inputValue() === '' && !await set.locator('[name=completed]').isChecked());
@@ -1238,6 +1246,7 @@ try {
   await recordSet.locator('[name=result]').fill('5');
   check('An uncompleted heavy set is no record', await recordBadge.isHidden());
   await recordSet.locator('[name=completed]').check();
+  if (await recordSet.isHidden()) await page.locator(".exercise-summary").first().click();
   await recordBadge.waitFor();
   check('A completed set that beats earlier bests is marked', (await recordBadge.innerText()).startsWith('New best · Weight'));
   check('The record badge fits the phone width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -1245,6 +1254,7 @@ try {
   await recordSet.locator('[name=completed]').uncheck();
   check('Uncompleting the set removes its record mark', await eventually(async () => await recordBadge.isHidden()));
   await recordSet.locator('[name=completed]').check();
+  if (await recordSet.isHidden()) await page.locator(".exercise-summary").first().click();
   await recordBadge.waitFor();
   await recordSet.locator('[name=weight]').fill('1');
   check('Editing the set below the earlier best removes its record mark', await recordBadge.isHidden());
@@ -1390,6 +1400,82 @@ try {
   await context.setOffline(false);
   check('The offline finish syncs once back online', await eventually(async () => (await read('/api/bootstrap')).active_workout === null)
     && (await read(`/api/history/${offlineWorkout.id}`)).workout.completed_at);
+  // Pair two new configurations with unequal set counts. Work from Pop on a small phone.
+  const pairedWorkout = await post('/api/workouts', { gym_id: 1 });
+  for (const [entry, label] of [[benchEntry, 'Station A'], [plank, 'Station B']]) {
+    const added = await post(`/api/workouts/${pairedWorkout.id}/exercises`, {
+      variation_id: entry.variation_id, equipment: entry.equipment, label,
+    });
+    if (entry === benchEntry) await post(`/api/workout-exercises/${added.id}/sets`);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.reload();
+  await page.click('#open-settings');
+  await page.selectOption('#settings-theme', 'pop');
+  await page.click('#close-settings');
+  await page.locator('#rest-enabled').check();
+  const pairCards = page.locator('.workout-exercise');
+  const pressCard = pairCards.first(), partnerCard = pairCards.last();
+  const pairMenu = async () => {
+    await page.locator('[data-exercise-more]').first().click();
+    await page.locator('#picker [data-superset]').click();
+  };
+  await pairMenu();
+  await page.locator('.choice-option', { hasText: 'Station B' }).click();
+  await page.locator('.superset-link').first().waitFor();
+  await context.setOffline(true);
+  await page.reload();
+  await page.locator('.superset-link').first().waitFor();
+  check('Superset survives offline reload and only reps have ±1', await page.locator('.superset-link').count() === 2
+    && await partnerCard.locator('[data-rep-delta]').count() === 0);
+  await partnerCard.locator('summary').click();
+  const pressSlots = pressCard.locator('.set-form');
+  const firstPress = pressSlots.first(), lastPress = pressSlots.last();
+  const repPlus = firstPress.locator('[data-rep-delta="1"]'), repMinus = firstPress.locator('[data-rep-delta="-1"]');
+  await repPlus.tap();
+  await repMinus.tap();
+  check('Rep buttons start at one and never set zero', await firstPress.locator('[name=result]').inputValue() === '1');
+  await firstPress.locator('[name=result]').fill('8');
+  await repPlus.tap();
+  check('Rep buttons keep focus and only change reps', await firstPress.locator('[name=result]').evaluate(field =>
+    field.value === '9' && field === document.activeElement && !field.form.elements.completed.checked && field.form.elements.weight.value === ''));
+  await repMinus.tap();
+  await firstPress.locator('[name=completed]').check();
+  check('Done opens the other exercise without starting rest mid-round',
+    await firstPress.isHidden() && await lastPress.isVisible() && await partnerCard.locator('[name=result]').isVisible()
+    && await page.locator('#rest-status').innerText() === 'Ready after a completed set'
+    && await partnerCard.evaluate(card => card.querySelector('summary') === document.activeElement));
+  const recentEffort = page.locator('[data-last-effort]');
+  await screenshot('superset-after-done');
+  await recentEffort.tap();
+  await pickEffort('2 reps left');
+  check('RIR after a switch edits only the completed set', await effortButton(firstPress).textContent() === 'RIR 2'
+    && await effortButton(lastPress).textContent() === 'RIR' && await recentEffort.isHidden());
+  await partnerCard.locator('[name=result]').fill('30');
+  await partnerCard.locator('[name=completed]').check();
+  check('Completing the round collapses the finished partner, returns to the press and starts rest',
+    await partnerCard.evaluate(card => !card.open) && await pressCard.evaluate(card => card.querySelector('summary') === document.activeElement)
+    && await page.locator('#rest-status').innerText() === 'Resting');
+  await page.locator('[data-dismiss-effort]').tap();
+  await lastPress.locator('[name=result]').fill('7');
+  await lastPress.locator('[name=completed]').check();
+  check('Last set collapses the exercise and keeps RIR accessible',
+    await pressCard.evaluate(card => !card.open) && (await recentEffort.innerText()).includes('set 2')
+    && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await screenshot('last-effort-collapsed');
+  await recentEffort.tap();
+  await pickEffort('1 rep left');
+  await pressCard.locator('summary').click();
+  check('Reopening keeps the final RIR and both set values', await effortButton(lastPress).innerText() === 'RIR 1'
+    && await firstPress.locator('[name=result]').inputValue() === '8' && await lastPress.locator('[name=result]').inputValue() === '7');
+  await screenshot('superset-reopened');
+  await pairMenu();
+  check('Unpairing leaves both exercises intact', await page.locator('.superset-link').count() === 0 && await pairCards.count() === 2);
+  await context.setOffline(false);
+  await page.waitForFunction(() => document.querySelector('#sync-status')?.textContent.trim() === 'Synced', null, { timeout: 30000 });
+  const loggedPair = await serverWorkout();
+  check('Both offline RIR entries sync on their original sets', loggedPair[0].sets[0].effort === '2'
+    && loggedPair[0].sets[1].effort === '1' && loggedPair[1].sets[0].effort === null);
   check('No unexpected JavaScript exceptions', errors.length === 0);
   await writeFile(join(artifacts, 'results.json'), JSON.stringify({ checks, errors, port }, null, 2));
   console.log(`${checks.length} browser checks passed. Artifacts: ${artifacts}`);

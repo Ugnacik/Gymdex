@@ -86,7 +86,7 @@ export function followVisualViewport({ window, document }) {
     }
     touching = true;
     // Adjusting this Set should not dismiss the keyboard between taps.
-    const button = event.target?.closest?.("[data-weight-delta], .fill-previous");
+    const button = event.target?.closest?.("[data-weight-delta], [data-rep-delta], .fill-previous");
     if (button?.form && document.activeElement?.form === button.form &&
         document.activeElement.matches("input[name=weight], input[name=result]")) event.preventDefault();
   }, true);

@@ -1717,10 +1717,10 @@ textarea {
 
 .weight-option { margin-top: 12px; }
 .weight-option select { width: 124px; min-height: 44px; }
-.weight-buttons { display: inline-flex; gap: 4px; }
-.set-actions .weight-buttons { margin-left: max(0px, calc(25% - 44px)); }
-.set-actions .weight-buttons ~ .set-status:not(.error) { flex: 1 1 70px; line-height: 1.2; }
-.weight-buttons button {
+.weight-buttons, .rep-buttons { display: inline-flex; gap: 4px; }
+.set-actions > .weight-buttons { margin-left: max(0px, calc(25% - 44px)); }
+.set-actions > .weight-buttons ~ .set-status:not(.error) { flex: 1 1 70px; line-height: 1.2; }
+:is(.weight-buttons, .rep-buttons) button {
   min-width: 52px;
   min-height: 44px;
   padding: 0 10px;
@@ -1734,4 +1734,66 @@ textarea {
   font-variant-numeric: tabular-nums;
   touch-action: manipulation;
 }
-.weight-buttons button:active { background-color: var(--accent-soft); color: var(--accent); }
+:is(.weight-buttons, .rep-buttons) button:active { background-color: var(--accent-soft); color: var(--accent); }
+
+.set-adjustments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 6vw, 36px);
+  width: 100%;
+}
+.set-actions .set-adjustments { padding-right: 12px; }
+.set-adjustments ~ .set-status { min-height: 18px; }
+.set-adjustments .weight-buttons { justify-self: end; }
+.rep-buttons { grid-column: 2; }
+.set-adjustments button { min-width: 44px; padding: 0 6px; }
+.superset-link {
+  display: block;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.choice-option.wide { overflow-wrap: anywhere; }
+
+/* Leave room to scroll the last action clear of the one-handed effort shortcut. */
+#last-effort:not([hidden]) {
+  position: sticky;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 4;
+  display: flex;
+  margin-top: 12px;
+  padding: 4px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent), 0 4px 18px #0003;
+  border-radius: var(--radius-control);
+}
+[data-keyboard] #last-effort:not([hidden]) { display: none; }
+#last-effort button {
+  min-height: 46px;
+  min-width: 44px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.25rem;
+}
+#last-effort [data-last-effort] {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-left: 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+#last-effort span { min-width: 0; text-align: left; }
+#last-effort small { display: block; color: var(--muted); }
+#last-effort b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#last-effort strong { color: var(--accent-ink); background: var(--accent); padding: 8px 14px; border-radius: 999px; }

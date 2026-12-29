@@ -311,6 +311,7 @@ and the current countdown.
 
 Turn on Rest timer during an active workout and choose a rest interval. Marking
 a valid set complete starts the countdown, including when the phone is offline.
+For [supersets](#supersets), the countdown starts after a round.
 The timer can be started, paused, resumed, or reset manually; before it starts
 and after a reset, it shows the chosen interval. Its enabled state
 and interval are kept in this browser; a running countdown is not restored after
@@ -380,6 +381,11 @@ not completed; Gymdex saves any edit to the set above first. The × in a set's
 corner deletes it after confirmation, and the remaining sets are renumbered, as
 in history. Sets can be edited while the workout is active.
 
+Tap **−1** or **+1** under Reps to adjust just the rep count. On a blank set,
+the buttons use the matching Last workout reps as the starting point. With no
+reference, **+1** starts at one. Reps never step below one. These buttons also
+work when correcting reps in History.
+
 To adjust weight without typing, open an exercise’s **⋯** menu and choose an
 increment under **Weight buttons**. This browser remembers it for that Exercise
 Configuration until you choose **Off**. On a blank weight, the buttons start
@@ -389,7 +395,7 @@ same buttons appear when correcting a set in History.
 
 Each exercise's **⋯** button, beside its done count, opens a sheet with the
 tracking hint, **Record sides**, **Weight buttons**, **View progress**,
-**Change variation**, **Replace exercise**, **Reorder exercises**, **Add note** (while the exercise has none) and, last,
+**Change variation**, **Replace exercise**, **Superset with…**, **Reorder exercises**, **Add note** (while the exercise has none) and, last,
 **Remove exercise**. **Remove exercise** deletes the exercise with all its sets
 after confirmation, and also discards any unsaved drafts for its sets and note
 on this phone.
@@ -430,6 +436,19 @@ like sets: automatically after a short typing pause or when you leave the box,
 with a draft kept on this phone until the server has it, so a note typed without
 signal is not lost. A note still waiting to save opens when the page reloads.
 
+### Supersets
+
+Add both exercises to the workout. In either exercise’s **⋯** menu, choose
+**Superset with…** and tap the other exercise. Tap **Done** to jump to the
+partner’s next unfinished set, or tap the partner’s name to switch manually.
+When the two exercises have the same number of completed sets, the rest timer
+starts if enabled. Once one exercise is finished, any remaining sets on the
+other get their own rests.
+
+Choose **Unpair superset** in either menu to separate them. You can have
+multiple pairs. Pairings survive an offline reload on this phone and apply
+only to the active workout. They are left out of routines and history.
+
 ### Reorder exercises
 
 Modelled on Strong, where holding an exercise name collapses the workout to a
@@ -454,7 +473,7 @@ list of names that you drag:
   buttons (hidden until focused) and a **Remove** button, and Arrow Up / Arrow
   Down on a focused **≡** handle move the exercise. **Escape** during a drag
   puts the row back. The list announces the position while you drag.
-- Gymdex has no supersets, so every row moves on its own.
+- Each row moves independently. Moving an exercise keeps its superset pairing.
 - With *Reduce motion* turned on, rows move without animation.
 
 Routines no longer have **Move up** / **Move down** buttons on each exercise;
@@ -577,6 +596,11 @@ clear it. Failure means you tried another rep and missed it; 0 means you stopped
 with nothing left but did not try. Duration sets have only Failure: tap
 **Failure** beside Seconds to turn it on or off.
 
+If you tap **Done** first, a shortcut at the bottom of the screen lets you
+add **RIR** or **Failure** to the set you just finished, even after switching
+exercises. It goes away when you choose an effort, tap **×**, or finish
+another set.
+
 Effort is optional and never needed to mark a set Done. It appears in the
 "Last workout" line, completed workouts (where **Edit set** can correct it),
 the sets shown for a tapped progress point, and the CSV export. Tapping "Last
@@ -608,7 +632,10 @@ completed workouts, **Edit set** can change a set's type.
 
 ## Compact workout view and finish summary
 
-Tap an exercise heading to collapse or expand its sets. Completion counts stay
+Checking **Done** on the last unfinished set collapses the exercise when all
+its sets are valid. Tap the heading to reopen it, edit a set or add another.
+In Pop and Pop Dark, **Done** also advances to the next unfinished set.
+Completion counts stay
 visible, and collapsing keeps input values and drafts. The **⋯** sheet holds
 the less frequent actions, and the machine line opens the manufacturer and
 machine editor. A set's "Saved to server" shows for a moment after each save

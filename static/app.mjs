@@ -105,6 +105,8 @@ const state = {
   pickerMuscleGroup: "",
   summary: null,
   collapsedExercises: new Set(),
+  pairs: [],
+  lastCompletedId: null,
   // A Workout Exercise whose empty note was just opened from its ⋯ sheet; the next render shows it once.
   addingNote: null,
   selectedExercise: null,
@@ -573,6 +575,7 @@ function renderWorkout() {
             <details class="workout-exercise" data-entry-id="${entry.id}" ${state.collapsedExercises.has(entry.id) ? "" : "open"}>
               <summary class="exercise-summary"><h3 data-reorder-name="${entry.id}">${escapeHtml(exerciseDisplayName(entry))}</h3><span data-exercise-count="${entry.id}">${entry.sets.filter(set => set.completed).length}/${entry.sets.length} done</span></summary>
               <div class="exercise-body">
+                ${supersetLink(entry)}
                 ${renderMachineLine(entry)}
                 <div class="sets-list">${entry.sets.map((set, index) => renderSet(entry, set, index)).join("")}</div>
                 <button class="secondary add-set" data-add-set="${entry.id}">Add set</button>
@@ -587,6 +590,7 @@ function renderWorkout() {
         <button class="secondary" data-finish-workout>Finish workout</button>
         <button class="text-button cancel-workout" id="cancel-workout">Cancel workout</button>
       </div>
+      <div id="last-effort" hidden></div>
     </main>`;
   document.querySelector("#open-picker").addEventListener("click", openPicker);
   document.querySelector("#open-history").addEventListener("click", () => openHistory());
@@ -595,7 +599,7 @@ function renderWorkout() {
   document.querySelectorAll("[data-finish-workout]").forEach((button) => button.addEventListener("click", finishWorkout));
   document.querySelector("#cancel-workout").addEventListener("click", cancelWorkout);
   document.querySelectorAll(".workout-exercise").forEach((card) => card.addEventListener("toggle", () => {
-    const id = Number(card.dataset.entryId);
+    const id = outbox.resolve(Number(card.dataset.entryId));
     if (card.open) state.collapsedExercises.delete(id);
     else state.collapsedExercises.add(id);
   }));
@@ -614,6 +618,7 @@ function renderWorkout() {
       document.querySelector("#stale-banner").hidden = true;
     });
   }
+  updateLastEffort();
   bindRestTimer();
   // Only the elapsed text changes each tick, so typing and focus in the set forms are kept.
   state.elapsedTimer ??= setInterval(updateWorkoutElapsed, 30000);
@@ -739,6 +744,30 @@ function weightButtons(step, name) {
   </span>`;
 }
 
+function setAdjustments(entry, step, name) {
+  const weight = weightButtons(step, name);
+  if (entry.tracking_type === "duration") return weight;
+  const exercise = escapeHtml(exerciseDisplayName(entry));
+  return `<div class="set-adjustments">
+    ${weight}
+    <span class="rep-buttons">
+      <button type="button" data-rep-delta="-1" aria-label="Decrease reps for ${exercise} by 1">−1</button>
+      <button type="button" data-rep-delta="1" aria-label="Increase reps for ${exercise} by 1">+1</button>
+    </span>
+  </div>`;
+}
+
+function adjustReps(button) {
+  const form = button.form;
+  const input = form.elements.result;
+  if (input.validity.badInput || (input.value && !input.validity.valid)) return input.reportValidity();
+  const base = input.value || form.querySelector(".fill-previous")?.dataset.previousResult || 0;
+  const next = Number(base) + Number(button.dataset.repDelta);
+  if (next < 1 || next > Number(input.max)) return;
+  input.value = String(next);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 function adjustWeight(button) {
   const form = button.form;
   const input = form.elements.weight;
@@ -751,6 +780,78 @@ function adjustWeight(button) {
   if (current === null && previous < 0) markAssisted(form);
   input.value = String(next);
   input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// A superset is a navigation choice on this phone. It never moves or edits a logged exercise.
+const PAIRS_KEY = "gymdex:supersets:v1";
+
+function restorePairs(workout) {
+  state.pairs = [];
+  if (!workout) return;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(PAIRS_KEY));
+    if (saved?.id !== workout.id || saved.started !== workout.started_at) return;
+    const available = new Set(state.data.workout_exercises.map(entry => entry.id));
+    for (const pair of saved.pairs) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [a, b] = pair.map(id => outbox.resolve(id));
+      if (a === b || !available.has(a) || !available.has(b)) continue;
+      state.pairs.push([a, b]);
+      available.delete(a);
+      available.delete(b);
+    }
+  } catch { /* Pairing is optional when storage is unavailable. */ }
+}
+
+function savePairs() {
+  const workout = state.data.active_workout;
+  try {
+    window.localStorage.setItem(PAIRS_KEY, JSON.stringify({
+      id: workout.id, started: workout.started_at, pairs: state.pairs,
+    }));
+  } catch { showToast("Supersets will last until this page closes."); }
+}
+
+function partnerOf(id) {
+  const other = state.pairs.find(pair => pair.includes(id))?.find(value => value !== id);
+  return state.data.workout_exercises.find(entry => entry.id === other);
+}
+
+function supersetLink(entry) {
+  const partner = partnerOf(entry.id);
+  return partner ? `<button type="button" class="superset-link" data-partner="${partner.id}">Superset · ${escapeHtml(exerciseDisplayName(partner))} ↗</button>` : "";
+}
+
+async function changeSuperset(id) {
+  const entries = state.data.workout_exercises;
+  const partner = partnerOf(id);
+  if (partner) {
+    state.pairs = state.pairs.filter(pair => !pair.includes(id));
+  } else {
+    const choices = entries.flatMap((entry, index) => entry.id === id || partnerOf(entry.id) ? [] : [{
+      value: entry.id, wide: true, label: `${index + 1}. ${exerciseDisplayName(entry)} · ${configurationLabel(entry)}`,
+    }]);
+    if (!choices.length) return showToast("Add another exercise or unpair a superset first.");
+    const picked = await choose("Superset with…", { choices,
+      hint: "Done switches to the other exercise. Rest starts after both sets." });
+    if (picked === undefined || state.editor?.busy || entries !== state.data.workout_exercises) return;
+    state.pairs.push([outbox.resolve(id), outbox.resolve(picked)]);
+  }
+  savePairs();
+  renderWorkout();
+  document.querySelector(`[data-exercise-more="${outbox.resolve(id)}"]`)?.focus({ preventScroll: true });
+}
+
+function goToPartner(id) {
+  const card = [...document.querySelectorAll(".workout-exercise")].find(item => outbox.resolve(Number(item.dataset.entryId)) === id);
+  if (!card) return;
+  card.open = true;
+  state.collapsedExercises.delete(id);
+  const list = card.querySelector(".sets-list");
+  if (isPop(theme)) updateSetPicker(list);
+  const next = [...list.querySelectorAll(".set-form")].find(form => !form.elements.completed.checked);
+  card.querySelector("summary").focus({ preventScroll: true });
+  (next || card).scrollIntoView({ block: "center" });
 }
 
 // The ⋯ sheet holds what a Workout Exercise needs now and then, so the card keeps to the sets.
@@ -778,6 +879,7 @@ function openExerciseMenu(entryId) {
       ${entry.variation_id ? `<button type="button" class="exercise-menu-item" data-active-progress="${entry.variation_id}" data-progress-side="${setSide(entry.sets[0] ?? {}) ?? "both"}" data-progress-equipment="${escapeHtml(entry.equipment)}" data-progress-manufacturer="${escapeHtml(entry.manufacturer || "")}" data-progress-label="${escapeHtml(entry.label || "")}">View progress</button>` : ""}
       <button type="button" class="exercise-menu-item" data-change-variation="${entry.id}" aria-label="Change variation of ${name}">Change variation</button>
       <button type="button" class="exercise-menu-item" data-replace-exercise="${entry.id}" aria-label="Replace ${name}">Replace exercise</button>
+      <button type="button" class="exercise-menu-item" data-superset="${entry.id}" ${count < 2 ? "disabled" : ""}>${partnerOf(entry.id) ? "Unpair superset" : "Superset with…"}</button>
       <button type="button" class="exercise-menu-item" data-reorder-exercises="${entry.id}" ${count < 2 ? "disabled" : ""}>Reorder exercises</button>
       ${hasNote ? "" : `<button type="button" class="exercise-menu-item" data-add-note="${entry.id}" aria-label="Add note for ${name}">Add note</button>`}
       <button type="button" class="exercise-menu-item danger" data-remove-exercise="${entry.id}" aria-label="Remove ${name}">Remove exercise</button>
@@ -803,7 +905,7 @@ function openExerciseMenu(entryId) {
   });
   // Every other choice closes the sheet first; the card's ⋯ button gets focus back.
   sheet.addEventListener("click", (event) => {
-    const action = event.target.closest?.("[data-active-progress], [data-change-variation], [data-replace-exercise], [data-reorder-exercises], [data-add-note], [data-remove-exercise]");
+    const action = event.target.closest?.("[data-active-progress], [data-superset], [data-change-variation], [data-replace-exercise], [data-reorder-exercises], [data-add-note], [data-remove-exercise]");
     if (!action || action.disabled) return;
     closePicker(back);
     return exerciseAction(action);
@@ -823,6 +925,7 @@ function addExerciseNote(entryId) {
 function exerciseAction(button) {
   const data = button.dataset;
   if (data.exerciseMore) return openExerciseMenu(Number(data.exerciseMore));
+  if (data.superset) return changeSuperset(outbox.resolve(Number(data.superset)));
   if (data.reorderExercises) return openWorkoutReorder(Number(data.reorderExercises));
   if (data.removeExercise) return removeExercise(Number(data.removeExercise));
   if (data.changeVariation) return changeVariation(Number(data.changeVariation));
@@ -1076,7 +1179,7 @@ function renderHistoryDetail(data, canRepeat) {
                   <label>${assisted ? "Assist kg" : "kg"} <input name="weight" type="text" inputmode="decimal" pattern="${WEIGHT_PATTERN}" autocomplete="off" title="A number such as 62.5 or 62,5" value="${set.weight === null ? "" : Math.abs(set.weight)}" /></label>
                   <label>${entry.tracking_type === "duration" ? "Seconds" : "Reps"} <input name="result" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${set.result ?? ""}" ${set.completed ? "required" : ""} /></label>
                 </div>
-                ${weightButtons(weightStep(entry, workout.gym_id), assisted ? "assistance" : "weight")}
+                ${setAdjustments(entry, weightStep(entry, workout.gym_id), assisted ? "assistance" : "weight")}
                 ${renderEffortOptions(entry, set)}
                 ${renderSetTypeOptions(set)}
                 ${renderSideOptions(set)}
@@ -1217,6 +1320,8 @@ function openHistory(initialWorkoutId = null) {
   }
   detail.addEventListener("click", async (event) => {
     const target = event.target;
+    const reps = target.closest("[data-rep-delta]");
+    if (reps) return adjustReps(reps);
     const adjustment = target.closest("[data-weight-delta]");
     if (adjustment) return adjustWeight(adjustment);
     const repeat = target.closest("[data-repeat-workout]");
@@ -1944,6 +2049,7 @@ function openManage() {
 
 function resetEditor() {
   state.editor?.retire();
+  restorePairs(state.data.active_workout);
   state.editor = state.data.active_workout ? new WorkoutEditor({
     data: state.data, drafts, request: api, onChange: syncEditorView, outbox,
     schedule: setTimeout, clear: clearTimeout, online: () => navigator.onLine,
@@ -1956,6 +2062,11 @@ function remapId(type, from, to) {
   else if (state.data) { renameId(state.data, type, from, to); drafts.snapshot(state.data); }
   if (type === "set" && copiedSets.delete(from)) copiedSets.add(to);
   if (type === "set" && restDue.delete(from)) restDue.add(to);
+  if (type === "set" && state.lastCompletedId === from) state.lastCompletedId = to;
+  if (type === "entry" && state.pairs.some(pair => pair.includes(from))) {
+    state.pairs = state.pairs.map(pair => pair.map(id => id === from ? to : id));
+    savePairs();
+  }
   if (type === "entry" && state.collapsedExercises.delete(from)) state.collapsedExercises.add(to);
   // Adding a Set changes just its id. Replacing the focused input here
   // dismisses the iOS keyboard, even when focus is immediately restored.
@@ -2133,6 +2244,7 @@ async function endWorkout(cancel) {
     state.restTimer.stop();
     state.askStillTraining = false;
     forgetWorkoutMarks();
+    try { window.localStorage.removeItem(PAIRS_KEY); } catch { /* Scoped to the ended workout. */ }
     state.summary = summary;
     prepareRoutineName();
     state.selectedGymId = gymId;
@@ -2769,7 +2881,7 @@ function renderSet(entry, set, index) {
         <label class="set-complete">Done <input name="completed" type="checkbox" aria-label="Mark ${escapeHtml(name)} completed and save" ${set.completed ? "checked" : ""} /></label>
       </div>
       <div class="set-actions">
-        ${weightButtons(weightStep(entry), name + (assisted ? " assistance" : " weight"))}
+        ${setAdjustments(entry, weightStep(entry), name + (assisted ? " assistance" : " weight"))}
         <span class="set-record" data-set-record hidden></span>
         <span class="set-status" role="status"></span>
         <button type="button" class="text-button set-retry" hidden>Retry</button>
@@ -2903,6 +3015,7 @@ function renderSets(entry, list, selectedId) {
     updateSetPicker(list, selected);
   }
   syncSidesSwitch(entry);
+  updateLastEffort();
 }
 
 // Keeps Record sides showing whether the sets still have Sides after Add set or a removal.
@@ -2962,7 +3075,10 @@ async function chooseSetEffort(form) {
     selected: current,
     hint: `Failure: you tried another rep and missed it. Numbers are reps left in reserve; 0 means none was left.${current ? " Tap the selected value to clear it." : ""}`,
   });
-  if (picked === undefined || state.editor.busy || !form.isConnected) return;
+  if (picked === undefined || !state.editor || state.editor.busy) return;
+  // Sync may have replaced the card while the effort sheet was open.
+  if (!form.isConnected) form = document.querySelector(`.set-form[data-set-id="${formSetId(form)}"]`);
+  if (!form) return;
   const effort = picked === current ? null : picked;
   form.elements.effort.value = effort ?? "";
   saveSetForm(form);
@@ -2972,6 +3088,70 @@ async function chooseSetEffort(form) {
   button.dataset.recorded = String(Boolean(effort));
   button.setAttribute("aria-label", label);
   if (pressed !== null) button.setAttribute("aria-pressed", pressed);
+  if (formSetId(form) === state.lastCompletedId) dismissLastEffort();
+}
+
+// Keep the most recent Set reachable after the picker advances, its card closes,
+// or a superset takes us elsewhere. Use the original form, including its offline draft.
+function lastCompletedForm() {
+  if (state.lastCompletedId === null) return null;
+  return [...document.querySelectorAll(".set-form")].find(form => formSetId(form) === state.lastCompletedId);
+}
+
+function dismissLastEffort() {
+  state.lastCompletedId = null;
+  updateLastEffort();
+}
+
+function updateLastEffort() {
+  const bar = document.querySelector("#last-effort");
+  if (!bar) return;
+  const form = lastCompletedForm();
+  bar.hidden = !form?.elements.completed.checked || Boolean(form.elements.effort.value);
+  if (bar.hidden) {
+    state.lastCompletedId = null;
+    bar.innerHTML = "";
+    return;
+  }
+  const name = form.closest(".workout-exercise").querySelector("h3").textContent;
+  const side = form.elements.side.value;
+  const action = form.querySelector("[data-set-effort]").textContent;
+  bar.innerHTML = `<button type="button" data-last-effort>
+    <span><b>${escapeHtml(name)}</b><small>${escapeHtml(form.dataset.setLabel)}${side ? " · " + sideText(side) : ""}</small></span><strong>${escapeHtml(action)}</strong>
+    </button><button type="button" data-dismiss-effort aria-label="Dismiss effort shortcut">×</button>`;
+}
+
+function afterCompletion(form, typing = false) {
+  const id = outbox.resolve(Number(form.dataset.entryId));
+  const entry = state.data.workout_exercises.find(item => item.id === id);
+  const partner = partnerOf(id);
+  const pairedSets = partner ? localSets(partner) : [];
+  const switchPartner = pairedSets.some(set => !set.completed);
+  const count = sets => sets.filter(set => set.completed).length;
+  if (state.restEnabled) {
+    if (switchPartner && count(localSets(entry)) > count(pairedSets)) state.restTimer.stop();
+    else state.restTimer.start();
+  }
+  state.lastCompletedId = formSetId(form);
+  updateLastEffort();
+  // Done before reps: don't hide the input in the middle of typing a multi-digit value.
+  if (typing) {
+    form.dataset.advanceOnSubmit = "true";
+    return;
+  }
+  advanceAfterDone(form, id, partner);
+}
+
+function advanceAfterDone(form, id, partner) {
+  delete form.dataset.advanceOnSubmit;
+  if (isPop(theme)) updateSetPicker(form.parentElement);
+  const card = form.closest?.(".workout-exercise");
+  if (card && [...card.querySelectorAll(".set-form")].every(item => item.elements.completed.checked && item.checkValidity())) {
+    card.open = false;
+    state.collapsedExercises.add(id);
+    card.querySelector("summary").focus({ preventScroll: true });
+  }
+  if (partner && localSets(partner).some(set => !set.completed)) goToPartner(partner.id);
 }
 
 function bindSet(form) {
@@ -2989,7 +3169,7 @@ function bindSet(form) {
     form.elements.result.required = form.elements.completed.checked;
     const valid = form.checkValidity();
     state.editor.edit(form.dataset.setId, setValues(form), { valid });
-    if (valid && form.elements.completed.checked && restDue.delete(formSetId(form)) && state.restEnabled) state.restTimer.start();
+    if (valid && form.elements.completed.checked && restDue.delete(formSetId(form))) afterCompletion(form, true);
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2998,6 +3178,11 @@ function bindSet(form) {
     if (!form.reportValidity()) return;
     state.editor.edit(form.dataset.setId, setValues(form));
     state.editor.save(form.dataset.setId);
+    if (form.elements.completed.checked && restDue.delete(formSetId(form))) afterCompletion(form);
+    else if (form.dataset.advanceOnSubmit) {
+      const id = outbox.resolve(Number(form.dataset.entryId));
+      advanceAfterDone(form, id, partnerOf(id));
+    }
   });
   // Without a submit button, browsers skip implicit submission for multi-input forms.
   form.addEventListener("keydown", (event) => {
@@ -3010,15 +3195,17 @@ function bindSet(form) {
     form.elements.result.required = done;
     if (state.restEnabled && done) unlockRestAudio();
     restDue.delete(formSetId(form));
+    delete form.dataset.advanceOnSubmit;
     if (done && !form.checkValidity()) {
       // Done before the reps: take the lifter to them; rest starts once they are typed.
       restDue.add(formSetId(form));
       form.elements.result.focus();
-    } else if (state.restEnabled && done) state.restTimer.start();
+    }
     form.requestSubmit();
-    if (isPop(theme)) {
-      const advance = done && form.checkValidity();
-      updateSetPicker(form.parentElement, advance ? undefined : form);
+    if (done && form.checkValidity()) afterCompletion(form);
+    else {
+      if (state.lastCompletedId === formSetId(form)) dismissLastEffort();
+      if (isPop(theme)) updateSetPicker(form.parentElement, form);
     }
   });
   form.querySelector(".set-retry").addEventListener("click", () => {
@@ -3027,6 +3214,7 @@ function bindSet(form) {
   });
   form.querySelector(".remove-set").addEventListener("click", () => removeSet(form));
   form.querySelectorAll("[data-weight-delta]").forEach(button => button.addEventListener("click", () => adjustWeight(button)));
+  form.querySelectorAll("[data-rep-delta]").forEach(button => button.addEventListener("click", () => adjustReps(button)));
   const fill = form.querySelector(".fill-previous");
   fill?.addEventListener("click", () => fillFromPrevious(form, fill.dataset));
   syncEditorView();
@@ -3095,6 +3283,8 @@ function forgetWorkoutMarks() {
   shownStatus.clear();
   copiedSets.clear();
   restDue.clear();
+  state.pairs = [];
+  state.lastCompletedId = null;
 }
 
 // A set or note whose latest value reached the server.
@@ -3201,7 +3391,12 @@ async function removeExercise(entryId, { onConfirmed } = {}) {
       if (confirmed) showInvalidSet("Not removed yet");
       return;
     }
+    entryId = outbox.resolve(entryId);
     state.collapsedExercises.delete(entryId);
+    if (state.pairs.some(pair => pair.includes(entryId))) {
+      state.pairs = state.pairs.filter(pair => !pair.includes(entryId));
+      savePairs();
+    }
     render();
     if (!document.querySelector("#exercise-reorder")) document.querySelector("#open-picker")?.focus();
     showToast(`${name} removed.`);
@@ -3229,6 +3424,13 @@ app.addEventListener("click", (event) => {
   if (event.target.closest?.("[data-sync-retry]")) { outbox.retry(); return; }
   const discard = event.target.closest?.("[data-sync-discard]");
   if (discard) return discardChange(discard.dataset.syncDiscard);
+  const partner = event.target.closest?.("[data-partner]");
+  if (partner) return goToPartner(outbox.resolve(Number(partner.dataset.partner)));
+  if (event.target.closest?.("[data-dismiss-effort]")) return dismissLastEffort();
+  if (event.target.closest?.("[data-last-effort]")) {
+    const form = lastCompletedForm();
+    if (form) return chooseSetEffort(form);
+  }
   const effort = event.target.closest?.("[data-set-effort]");
   if (effort) return chooseSetEffort(effort.closest(".set-form"));
   const setType = event.target.closest?.("[data-set-type]");

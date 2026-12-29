@@ -1858,6 +1858,24 @@ async function openExerciseMenu(app, entryId) {
   return { ...opened, html, choose };
 }
 
+test('supersets follow exercises across reordering and stay scoped to the current workout', async () => {
+  const disk = storage();
+  const data = { workout_exercises: [pressEntry, plankEntry] };
+  const app = await harness(disk, data);
+  app.env.choose = async (_, { choices }) => {
+    assert.deepEqual(choices.map(choice => choice.value), [4]);
+    return 4;
+  };
+  await (await openExerciseMenu(app, 3)).choose('[data-superset]', { superset: '3' });
+  assert.match(app.nodes['#app'].innerHTML, /data-partner="4">Superset · Front Plank/);
+  const reopened = await harness(disk, { workout_exercises: [plankEntry, pressEntry] });
+  assert.match(reopened.nodes['#app'].innerHTML, /data-partner="3">Superset · Bench Press/);
+  const next = await harness(disk, { ...data, active_workout: { id: 1, gym_id: 1, gym_name: 'Home', started_at: '2026-09-22 10:20:00' } });
+  assert.doesNotMatch(next.nodes['#app'].innerHTML, /data-partner/);
+  await (await openExerciseMenu(reopened, 4)).choose('[data-superset]', { superset: '4' });
+  assert.doesNotMatch((await harness(disk, data)).nodes['#app'].innerHTML, /data-partner/);
+});
+
 test('each exercise card has a ⋯ sheet with its tracking, sides, progress, replace, reorder, note and removal', async () => {
   const app = await harness(storage(), { workout_exercises: [pressEntry, { ...plankEntry, note: 'Elbows under shoulders' }] });
   const html = app.nodes['#app'].innerHTML;
@@ -1867,7 +1885,7 @@ test('each exercise card has a ⋯ sheet with its tracking, sides, progress, rep
   const press = await openExerciseMenu(app, 3);
   assert.match(press.html, /<h2 id="picker-title">Bench Press<\/h2>/);
   const items = [...press.html.matchAll(/class="exercise-menu-item[^"]*"[^>]*>([^<]+)</g)].map((match) => match[1]);
-  assert.deepEqual(items, ['View progress', 'Change variation', 'Replace exercise', 'Reorder exercises', 'Add note', 'Remove exercise']);
+  assert.deepEqual(items, ['View progress', 'Change variation', 'Replace exercise', 'Superset with…', 'Reorder exercises', 'Add note', 'Remove exercise']);
   assert.match(press.html, /Repetitions\. Weight is optional\.[\s\S]*?data-record-sides="3" aria-label="Record sides for Bench Press"/);
   assert.match(press.html, /class="exercise-menu-item danger" data-remove-exercise="3" aria-label="Remove Bench Press">Remove exercise/);
   app.nodes['#picker'].close();
