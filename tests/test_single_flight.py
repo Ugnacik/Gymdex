@@ -1,45 +1,22 @@
-import io
 import json
-import tempfile
 import threading
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class AddExerciseOnceTests(unittest.TestCase):
+class AddExerciseOnceTests(ApiTestCase):
     """Add exercise requests carrying the same request_id add one Workout Exercise."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'once.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.curl = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Biceps Curl', 'Standing'))
         self.workout = db.start_workout(self.connection, self.gym['id'])
         self.route = f"/api/workouts/{self.workout['id']}/exercises"
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def add(self, request_id=None, **choice):
         payload = {'variation_id': self.curl['id'], 'equipment': 'Dumbbell', 'manufacturer': '', 'label': '', **choice}

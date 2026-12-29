@@ -1,45 +1,21 @@
-import io
-import json
-import tempfile
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class ReplaceExerciseTests(unittest.TestCase):
+class ReplaceExerciseTests(ApiTestCase):
     """An Active Workout's Workout Exercise can be replaced with another Variation.
     Finished workouts cannot. Sets stay; incompatible weight/result/effort clear."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'replace.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.press = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Bench Press', 'Standard'))
         self.plank = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Plank', 'Front Plank'))
         self.assisted = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Pull-up', 'Assisted'))
         self.pull_up = next(v for v in catalog if (v['exercise_name'], v['variation_name']) == ('Pull-up', 'Standard'))
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def logged_press(self, finish=False):
         workout = db.start_workout(self.connection, self.gym['id'])

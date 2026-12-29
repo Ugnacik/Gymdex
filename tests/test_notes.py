@@ -1,44 +1,20 @@
 import csv
-import io
-import json
-import tempfile
 import unittest
 from io import StringIO
-from pathlib import Path
-from types import SimpleNamespace
 
 from gymdex import db
 from gymdex.export import workout_csv
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class NoteTests(unittest.TestCase):
+class NoteTests(ApiTestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'notes.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         self.workout = db.start_workout(self.connection, self.gym['id'])
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.press = next(v for v in catalog if v['exercise_name'] == 'Bench Press' and v['variation_name'] == 'Standard')
         self.entry = db.add_workout_exercise(self.connection, self.workout['id'], self.press['id'], 'Barbell')
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
-
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload if payload is not None else {}).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
 
     def test_version_two_database_gains_empty_notes_and_keeps_its_workouts(self):
         # A version 2 database has no note columns.

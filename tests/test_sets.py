@@ -1,31 +1,19 @@
-import io
-import json
 import math
-import tempfile
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 
 from gymdex import db
-from gymdex.server import GymdexHandler
+from tests.api_case import ApiTestCase
 
 
-class SetTests(unittest.TestCase):
+class SetTests(ApiTestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name) / 'sets.sqlite3'
-        self.connection = db.connect(self.path)
-        db.initialize(self.connection)
+        super().setUp()
         self.gym = db.create_gym(self.connection, 'Home')
         self.workout = db.start_workout(self.connection, self.gym['id'])
         catalog = db.catalog_for_gym(self.connection, self.gym['id'])['catalog']
         self.press = next(v for v in catalog if v['exercise_name'] == 'Bench Press' and v['variation_name'] == 'Standard')
         self.plank = next(v for v in catalog if v['tracking_type'] == 'duration')
         self.entry = self.add_exercise(self.press, 'Barbell')
-
-    def tearDown(self):
-        self.connection.close()
-        self.directory.cleanup()
 
     def add_exercise(self, variation, equipment, manufacturer='', label=''):
         return db.add_workout_exercise(self.connection, self.workout['id'], variation['id'], equipment, manufacturer, label)
@@ -40,8 +28,7 @@ class SetTests(unittest.TestCase):
         initial = self.first_set()
         self.assertEqual(initial['completed'], 0)
         self.save(initial)
-        with db.connect(self.path) as reopened:
-            entry = db.bootstrap(reopened)['workout_exercises'][0]
+        entry = db.bootstrap(self.connect())['workout_exercises'][0]
         self.assertEqual(entry['tracking_type'], 'repetitions')
         self.assertEqual(entry['sets'][0]['weight'], 42.5)
         self.assertEqual(entry['sets'][0]['result'], 8)
@@ -467,25 +454,15 @@ class SetTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn('Assisted', body['error'])
 
-    def request(self, method, path, payload=None):
-        handler = object.__new__(GymdexHandler)
-        handler.server = SimpleNamespace(db_path=self.path)
-        handler.path = path
-        body = json.dumps(payload).encode()
-        handler.headers = {'Content-Length': str(len(body))}
-        handler.rfile = io.BytesIO(body)
-        response = []
-        handler._json = lambda data, status=200: response.append((int(status), data))
-        getattr(handler, f'do_{method}')()
-        return response[0]
-
     def test_set_routes_and_bad_payloads(self):
-        status, item = self.request('POST', f'/api/workout-exercises/{self.entry["id"]}/sets', {})
+        path = f'/api/workout-exercises/{self.entry["id"]}/sets'
+        self.assertEqual(self.request('POST', path, None)[0], 400)
+        status, item = self.request('POST', path)
         self.assertEqual(status, 201)
         status, saved = self.request('PUT', f'/api/sets/{item["id"]}', dict(result=12, weight=None, completed=True))
         self.assertEqual(status, 200)
         self.assertEqual(saved['completed'], 1)
-        status, copied = self.request('POST', f'/api/workout-exercises/{self.entry["id"]}/sets', {})
+        status, copied = self.request('POST', path, {})
         self.assertEqual((status, copied['result'], copied['completed']), (201, 12, 0))
         for payload in [[], None, dict(result=0, weight=None, completed=True)]:
             self.assertEqual(self.request('PUT', f'/api/sets/{item["id"]}', payload)[0], 400)
