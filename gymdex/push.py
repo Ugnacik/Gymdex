@@ -129,7 +129,8 @@ def post(url: str, body: bytes, headers: dict[str, str]) -> int:
         with urllib.request.urlopen(request, timeout=15) as response:
             return response.status
     except urllib.error.HTTPError as error:
-        return error.code
+        with error:
+            return error.code
 
 
 def send(vapid: Vapid, subscription: dict[str, str], message: dict[str, Any], *, ttl: int, topic: str | None = None,

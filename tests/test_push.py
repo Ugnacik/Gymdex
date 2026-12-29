@@ -8,6 +8,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 from gymdex import db, push
 from gymdex.server import GymdexHandler
@@ -90,6 +92,17 @@ class VapidTests(unittest.TestCase):
         public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unb64url(key))
         public.verify(encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
                       f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
+
+
+class PushTransportTests(unittest.TestCase):
+    def test_a_rejected_push_closes_the_response_and_returns_its_status(self):
+        url = "https://push.invalid/gone"
+        body = io.BytesIO(b"Gone")
+        error = HTTPError(url, 410, "Gone", {}, body)
+        self.addCleanup(error.close)
+        with patch("urllib.request.urlopen", side_effect=error):
+            self.assertEqual(push.post(url, b"message", {}), 410)
+        self.assertTrue(body.closed)
 
 
 class ReminderTests(unittest.TestCase):
