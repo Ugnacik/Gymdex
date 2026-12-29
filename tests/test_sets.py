@@ -159,6 +159,27 @@ class SetTests(unittest.TestCase):
         self.assertEqual({key: [s['weight'] for s in sets] for key, sets in previous.items()},
                          {'both': [80], 'left': [30], 'right': [35]})
 
+    def test_last_completed_occurrence_supplies_slots_but_each_side_keeps_its_own_reference(self):
+        left = self.save_effort(self.first_set(), side='left', weight=35)
+        self.save_effort(db.add_set(self.connection, self.entry['id']), side='right', weight=40)
+        again = self.add_exercise(self.press, 'Barbell')
+        warmup = self.save_effort(self.first_set(again), side='right', weight=70, set_type='warmup')
+        working = self.save_effort(db.add_set(self.connection, again['id']), side='right', weight=30,
+                                   set_type=None, effort='2')
+        empty = self.add_exercise(self.press, 'Barbell')
+        self.save_effort(self.first_set(empty), side='left', weight=100, completed=False)
+        db.complete_workout(self.connection, self.workout['id'])
+
+        self.workout = db.start_workout(self.connection, self.gym['id'])
+        self.add_exercise(self.press, 'Barbell')
+        entry, = db.bootstrap(self.connection)['workout_exercises']
+        self.assertEqual([(s['side'], s['set_type']) for s in entry['sets']],
+                         [('right', 'warmup'), ('right', None)])
+        self.assertEqual(entry['previous_sets'], [warmup, working])
+        self.assertEqual(entry['previous_by_side'], {'both': [], 'left': [left], 'right': [warmup, working]})
+        self.assertEqual(entry['record_bests']['right']['weight'], 40)
+        self.assertEqual(entry['record_bests']['left']['weight'], 35)
+
     def test_new_slots_take_sides_from_last_workout_then_alternate(self):
         self.save_effort(self.first_set(), side='left')
         self.save_effort(db.add_set(self.connection, self.entry['id']), side='left')
