@@ -93,6 +93,18 @@ class RecordQueryTests(unittest.TestCase):
         self.assertEqual(self.history_records(elsewhere), (0, []))
         self.assertEqual(self.history_records(dumbbell), (0, []))
 
+    def test_history_orders_by_completion_time_then_workout_id(self):
+        first, _ = self.workout(self.press, 'Barbell', [dict(weight=100, result=5)])
+        second, _ = self.workout(self.press, 'Barbell', [dict(weight=105, result=5)])
+        earlier, _ = self.workout(self.press, 'Barbell', [dict(weight=90, result=5)])
+        with self.connection:
+            self.connection.execute("UPDATE workouts SET completed_at = '2026-03-02 12:00:00'")
+            self.connection.execute("UPDATE workouts SET completed_at = '2026-03-01 12:00:00' WHERE id = ?",
+                                    (earlier['id'],))
+        self.assertEqual(self.history_records(earlier), (0, []))
+        self.assertEqual(self.history_records(first)[1][0], ('weight', 100, 90))
+        self.assertEqual(self.history_records(second)[1][0], ('weight', 105, 100))
+
     def test_assisted_records_less_assistance_and_duration_records_longest(self):
         self.workout(self.dip, 'Machine', [dict(weight=-30, result=8)])
         less, _ = self.workout(self.dip, 'Machine', [dict(weight=-25, result=6)])

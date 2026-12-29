@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from gymdex import records
+from gymdex import exercise_history, records
 
 
 SCHEMA = """
@@ -480,30 +480,14 @@ def _active_entries(connection: sqlite3.Connection, where: str, value: int) -> l
                   we.equipment_snapshot AS equipment,
                   we.manufacturer_snapshot AS manufacturer,
                   we.label_snapshot AS label, we.note,
-                  (SELECT assisted FROM exercise_variations WHERE id = we.variation_id) AS assisted,
-                  w.gym_id
+                  (SELECT assisted FROM exercise_variations WHERE id = we.variation_id) AS assisted
            FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id
            WHERE w.completed_at IS NULL AND {where} ORDER BY we.position""",
         (value,),
     ))
     for entry in entries:
-        gym_id = entry.pop("gym_id")
         entry["sets"] = sets_for_exercise(connection, entry["id"])
-        entry["previous_sets"] = previous_sets(
-            connection, gym_id, entry["variation_id"], entry["equipment"],
-            entry["manufacturer"], entry["label"], entry["tracking_type"],
-        )
-        # Keep the latest slot layout above, but compare each side with its own last outing.
-        entry["previous_by_side"] = {
-            side: previous_sets(connection, gym_id, entry["variation_id"], entry["equipment"],
-                                entry["manufacturer"], entry["label"], entry["tracking_type"], side)
-            for side in ("both", "left", "right")
-        }
-        # The phone marks new bests as sets are completed, offline too, against these.
-        entry["record_bests"] = record_bests(
-            connection, gym_id, entry["variation_id"], entry["equipment"],
-            entry["manufacturer"], entry["label"], entry["tracking_type"],
-        )
+        entry.update(exercise_history.active_references(connection, entry))
         entry["records"] = records.records(entry["record_bests"], entry["sets"], entry["tracking_type"])
     return entries
 
@@ -512,56 +496,6 @@ def active_entry(connection: sqlite3.Connection, exercise_id: int) -> dict[str, 
     """One Active Workout Exercise as bootstrap sends it, for answers to the phone's queued changes."""
     found = _active_entries(connection, "we.id = ?", exercise_id)
     return found[0] if found else None
-
-
-def record_bests(
-    connection: sqlite3.Connection, gym_id: int, variation_id: int, equipment: str,
-    manufacturer: str, label: str, tracking_type: str, before: tuple[str, int] | None = None,
-) -> dict[str, dict[str, float]]:
-    """Bests (see records.py) of the Exercise Configuration's completed, non-warm-up sets in
-    completed workouts at the Gym, only those completed before `before` = (completed_at, id)."""
-    sets = rows(connection.execute(
-        """SELECT s.weight, s.result, s.side, s.set_type, s.completed FROM workout_sets s
-           JOIN workout_exercises we ON we.id = s.workout_exercise_id
-           JOIN workouts w ON w.id = we.workout_id
-           WHERE w.completed_at IS NOT NULL AND w.gym_id = ?
-             AND we.variation_id = ? AND we.equipment_snapshot = ?
-             AND we.manufacturer_snapshot = ? AND we.label_snapshot = ?
-             AND we.tracking_type_snapshot = ?
-             AND s.completed = 1 AND s.set_type IS NOT 'warmup'
-             AND (? IS NULL OR w.completed_at < ? OR (w.completed_at = ? AND w.id < ?))""",
-        (gym_id, variation_id, equipment, manufacturer, label, tracking_type,
-         *((None,) * 4 if before is None else (before[0], before[0], before[0], before[1]))),
-    ))
-    return records.bests(sets, tracking_type)
-
-
-def previous_sets(
-    connection: sqlite3.Connection, gym_id: int, variation_id: int, equipment: str,
-    manufacturer: str, label: str, tracking_type: str, side: str | None = None,
-) -> list[dict[str, Any]]:
-    """Completed sets of the last matching Workout Exercise in a completed workout.
-
-    A matching Workout Exercise without a completed set (added, then left empty) is skipped,
-    so it cannot hide the last time the exercise was actually done.
-    """
-    previous = connection.execute(
-        """SELECT we.id FROM workout_exercises we
-           JOIN workouts w ON w.id = we.workout_id
-           WHERE w.completed_at IS NOT NULL AND w.gym_id = ?
-             AND we.variation_id = ? AND we.equipment_snapshot = ?
-             AND we.manufacturer_snapshot = ? AND we.label_snapshot = ?
-             AND we.tracking_type_snapshot = ?
-             AND EXISTS (SELECT 1 FROM workout_sets s
-                         WHERE s.workout_exercise_id = we.id AND s.completed = 1
-                         AND (? IS NULL OR COALESCE(s.side, 'both') = ?))
-           ORDER BY w.completed_at DESC, w.id DESC, we.position DESC LIMIT 1""",
-        (gym_id, variation_id, equipment, manufacturer, label, tracking_type, side, side),
-    ).fetchone()
-    return [
-        item for item in sets_for_exercise(connection, previous["id"]) if item["completed"]
-        and (side is None or (item["side"] or "both") == side)
-    ] if previous else []
 
 
 OTHER_SIDE = {"left": "right", "right": "left", None: None}
@@ -577,11 +511,10 @@ def slot_sides(previous: list[dict[str, Any]], count: int) -> list[str | None]:
     return sides
 
 
-def insert_slots(
-    connection: sqlite3.Connection, exercise_id: int, previous: list[dict[str, Any]], count: int,
-) -> None:
-    """Add blank sets 1..count (at least one) that take their Sides and Set Types from Last workout."""
-    count = max(count, 1)
+def insert_slots(connection: sqlite3.Connection, exercise_id: int, count: int | None = None) -> None:
+    """Use Last workout's slot layout, with an explicit count for routines and repeats."""
+    previous = exercise_history.slot_layout(connection, exercise_id)
+    count = max(len(previous) if count is None else count, 1)
     types = [item["set_type"] for item in previous[:count]] + [None] * count
     connection.executemany(
         "INSERT INTO workout_sets(workout_exercise_id, position, side, set_type) VALUES (?, ?, ?, ?)",
@@ -782,13 +715,10 @@ def completed_workout(connection: sqlite3.Connection, workout_id: int) -> dict[s
                    WHERE id = workout_exercises.variation_id) AS assisted
            FROM workout_exercises WHERE workout_id = ? ORDER BY position""", (workout_id,),
     ))
-    before = (workout["completed_at"], workout["id"])
     for entry in entries:
         entry["sets"] = sets_for_exercise(connection, entry["id"])
-        entry["records"] = records.records(record_bests(
-            connection, workout["gym_id"], entry["variation_id"], entry["equipment"],
-            entry["manufacturer"], entry["label"], entry["tracking_type"], before,
-        ), entry["sets"], entry["tracking_type"])
+        bests = exercise_history.earlier_bests(connection, entry)
+        entry["records"] = records.records(bests, entry["sets"], entry["tracking_type"])
     workout["record_count"] = sum(len(entry["records"]) for entry in entries)
     return {"workout": workout, "workout_exercises": entries}
 
@@ -963,7 +893,6 @@ def _add_planned_exercises(
     and Variation (a Rename applies to new workouts). Returns the number skipped.
     """
     kept = [(entry, count) for entry, count in zip(planned, slots) if not entry["archived"]]
-    gym_id = connection.execute("SELECT gym_id FROM workouts WHERE id = ?", (workout_id,)).fetchone()[0]
     groups = _paired_groups(entry for entry, _ in kept)
     for position, (entry, count) in enumerate(kept, start=1):
         entry_cursor = connection.execute(
@@ -979,11 +908,7 @@ def _add_planned_exercises(
                 "tracking_type",
              )), entry["superset"] if entry["superset"] in groups else None),
         )
-        previous = previous_sets(
-            connection, gym_id, entry["variation_id"], entry["equipment"], entry["manufacturer"],
-            entry["label"], entry["tracking_type"],
-        )
-        insert_slots(connection, entry_cursor.lastrowid, previous, count)
+        insert_slots(connection, entry_cursor.lastrowid, count)
     return len(planned) - len(kept)
 
 
@@ -1518,11 +1443,7 @@ def add_workout_exercise_in_txn(
             variation["tracking_type"],
         ),
     )
-    previous = previous_sets(
-        connection, workout["gym_id"], variation_id, equipment, manufacturer, label,
-        variation["tracking_type"],
-    )
-    insert_slots(connection, cursor.lastrowid, previous, len(previous))
+    insert_slots(connection, cursor.lastrowid)
     return {
         "id": cursor.lastrowid,
         "position": position,
