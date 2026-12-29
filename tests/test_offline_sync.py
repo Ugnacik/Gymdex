@@ -1,6 +1,5 @@
 import io
 import json
-import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,19 +94,15 @@ class OfflineSyncTests(unittest.TestCase):
 
     def crash_after_remember(self, method, path, payload):
         """A request whose create and remembered answer never committed together."""
-        from gymdex import server
-        original = server.db.remember_request_result
-
-        def crash(connection, *args):
-            original(connection, *args)
-            raise sqlite3.OperationalError('disk I/O error')
-
-        server.db.remember_request_result = crash
+        # FAIL leaves both writes pending. The transaction must roll them back together.
+        self.connection.execute("""
+            CREATE TRIGGER fail_after_answer AFTER INSERT ON request_results
+            BEGIN SELECT RAISE(FAIL, 'simulated failure after saving the answer'); END
+        """)
         try:
-            with self.assertRaises(sqlite3.OperationalError):
-                self.request(method, path, payload)
+            self.assertEqual(self.request(method, path, payload)[0], 409)
         finally:
-            server.db.remember_request_result = original
+            self.connection.execute("DROP TRIGGER fail_after_answer")
 
     def test_a_crash_before_the_answer_is_remembered_does_not_duplicate_a_set(self):
         _, added = self.add_curl()

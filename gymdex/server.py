@@ -6,7 +6,6 @@ import json
 import mimetypes
 import os
 import sqlite3
-import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from gymdex import db, push
+from gymdex.idempotency import once
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,36 +45,6 @@ def id_field(payload: dict, name: str) -> int:
     if type(value) is not int or not 0 < value <= 2**63 - 1:
         raise ValueError(f"{name} must be a positive integer.")
     return value
-
-
-# A phone that sends the same Add exercise or Add set twice (an outbox retry after a lost
-# answer, or taps queued on a slow connection) gets the first answer back instead of a second
-# copy. Answers are kept in the database (request_results), so a retry that straddles a server
-# restart is still answered once; the lock keeps two copies of one request from both running.
-_ONCE_LOCK = threading.Lock()
-
-
-def once(route: str, payload: dict, operation):
-    """operation, run at most once per payload["request_id"] for this route.
-
-    The create and the remembered answer share one transaction, so a crash
-    between them cannot leave a row the phone will duplicate on retry.
-    """
-    request_id = payload.get("request_id")
-    if not isinstance(request_id, str) or not 0 < len(request_id) <= 512:
-        return operation
-
-    def run(connection):
-        with _ONCE_LOCK:
-            answered = db.request_result(connection, route, request_id)
-            if answered is not None:
-                return answered
-            connection.execute("BEGIN IMMEDIATE")
-            result = operation(connection)
-            db.remember_request_result(connection, route, request_id, result)
-            return result
-
-    return run
 
 
 def with_entry(operation):
