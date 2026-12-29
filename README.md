@@ -756,9 +756,10 @@ npm install --prefix /tmp/gymdex-browser playwright
 GYMDEX_PLAYWRIGHT_PATH=/tmp/gymdex-browser/node_modules/playwright node tests/browser-smoke.mjs
 ```
 
-It prints the screenshot/result directory. Set `GYMDEX_BROWSER_ARTIFACTS` to
-choose a new directory for its test database and artifacts. This does not add
-runtime dependencies to Gymdex.
+The test prints the directory containing its results, server log and disposable
+database. On failure it also saves a screenshot when the page is available.
+For a full set of screenshots, set `GYMDEX_BROWSER_ARTIFACTS` to a new directory
+before running the test. This does not add runtime dependencies to Gymdex.
 
 For a phone smoke test, open Gymdex online, add an exercise and a few sets, then
 disconnect the phone. Edit an existing set and reload. Confirm the values are
