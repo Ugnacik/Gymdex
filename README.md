@@ -39,6 +39,12 @@ From and To are whole local days: a workout started at 00:30 belongs to that
 day, not the previous one. Gymdex stores times in UTC, so changing the phone's
 time zone changes how existing times are shown but not the stored workouts.
 
+History shows the routine name saved when the workout started. Repeating a
+workout keeps that name, even if the routine was renamed or deleted. For older
+workouts, Gymdex uses a routine name only when exactly one routine at that gym
+matches the same exercise configurations in the same order during the upgrade.
+Workouts without a known routine show the gym name.
+
 The History header keeps Close and Back to history visible while you scroll.
 
 Select a workout to see its saved exercise names, equipment, machine details,
@@ -76,7 +82,7 @@ confirmation says how many, for example "1 archived exercise skipped".
 **Save as routine**, below Repeat this workout, saves the workout's exercise
 configurations as a [routine](#routines) at its gym. It works while another
 workout is active, but not for a workout at an archived gym. Name the routine
-in the sheet that opens; it suggests the gym and date. Each exercise gets as
+in the sheet that opens; it suggests the trained muscle groups or the gym. Each exercise gets as
 many sets as it had completed sets, at least 1 and at most 20. Exercises whose
 configuration or custom variation is archived are left out, and the message
 says how many. The **Workout complete** summary offers the same Save as routine.

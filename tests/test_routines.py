@@ -138,7 +138,7 @@ class RoutineTests(unittest.TestCase):
         db.initialize(self.connection)
         db.initialize(self.connection)
 
-        self.assertEqual(self.connection.execute('PRAGMA user_version').fetchone()[0], 13)
+        self.assertEqual(self.connection.execute('PRAGMA user_version').fetchone()[0], 14)
         self.assertEqual(db.routines_for_gym(self.connection, self.home['id'])['routines'], [])
         self.assertEqual(db.workout_history(self.connection)['workouts'][0]['id'], workout['id'])
 
@@ -372,6 +372,32 @@ class RoutineTests(unittest.TestCase):
         self.assertEqual(self.connection.execute('SELECT COUNT(*) FROM routine_exercises').fetchone()[0], 0)
         with self.assertRaises(LookupError):
             db.delete_routine(self.connection, routine['id'])
+
+    def test_history_keeps_the_routine_name_after_rename_deletion_and_repeat(self):
+        workout, _, _ = self.completed_workout()
+        routine = db.save_workout_as_routine(self.connection, workout['id'], 'Upper 1')
+        started = db.start_routine(self.connection, routine['id'])
+        db.update_routine(self.connection, routine['id'], {'name': 'Monday'})
+        db.delete_routine(self.connection, routine['id'])
+        db.complete_workout(self.connection, started['id'])
+        self.assertEqual(db.workout_history(self.connection)['workouts'][0]['routine_name'], 'Upper 1')
+        self.assertEqual(db.completed_workout(self.connection, started['id'])['workout']['routine_name'], 'Upper 1')
+        repeated = db.repeat_workout(self.connection, started['id'])
+        db.complete_workout(self.connection, repeated['id'])
+        self.assertEqual(db.workout_history(self.connection)['workouts'][0]['routine_name'], 'Upper 1')
+
+    def test_old_workouts_only_get_unique_routine_matches(self):
+        workout, _, _ = self.completed_workout()
+        db.save_workout_as_routine(self.connection, workout['id'], 'Upper 1')
+        other, _, _ = self.completed_workout(self.other)
+        db.save_workout_as_routine(self.connection, other['id'], 'A')
+        db.save_workout_as_routine(self.connection, other['id'], 'B')
+        self.connection.execute('ALTER TABLE workouts DROP COLUMN routine_name')
+        self.connection.execute('PRAGMA user_version = 13')
+        self.connection.commit()
+        db.initialize(self.connection)
+        self.assertEqual(db.completed_workout(self.connection, workout['id'])['workout']['routine_name'], 'Upper 1')
+        self.assertIsNone(db.completed_workout(self.connection, other['id'])['workout']['routine_name'])
 
     # Starting
 

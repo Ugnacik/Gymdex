@@ -2805,11 +2805,11 @@ test('history saves a completed workout as a routine named in the in-app sheet',
   const app = await harness(storage(), { ...startData([home]), routines: [] });
   const saved = { id: 9, gym_id: 1, name: 'Monday', skipped: 1, exercises: [{ id: 1 }, { id: 2 }] };
   const detail = completedDetail();
-  detail.workout = { ...detail.workout, muscle_groups: ['Chest', 'Triceps'] };
+  detail.workout = { ...detail.workout, routine_name: 'Upper 1', muscle_groups: ['Chest', 'Triceps'] };
   const { nodes, requests, click } = await openHistoryDetail(app, detail, { 'POST /api/history/22/routine': saved });
   const html = nodes['#history-detail'].innerHTML;
   assert.match(html, /data-repeat-workout="22">Repeat this workout<\/button>\s*<button class="secondary history-save-routine" type="button" data-save-routine="22">Save as routine<\/button>/);
-  assert.match(html, /<h3>Chest &amp; Triceps<\/h3>/);
+  assert.match(html, /<h3>Upper 1<\/h3>/);
   const asked = [];
   const submitted = [];
   app.env.askText = async (question, options) => {
@@ -2824,7 +2824,6 @@ test('history saves a completed workout as a routine named in the in-app sheet',
   assert.equal(asked.length, 1);
   assert.equal(asked[0][0], 'Save this workout as a routine at Home');
   assert.equal(asked[0][1], 'Routine name');
-  assert.equal(asked[0][2], workoutTitle(detail.workout));
   assert.equal(asked[0][2], 'Chest & Triceps');
   assert.equal(asked[0][3], 'Save routine');
   assert.ok(requests.includes('POST /api/history/22/routine'));
@@ -3344,11 +3343,10 @@ test('Completed Workout detail offers no reorder entry point or name hold', asyn
   assert.doesNotMatch(opened.nodes['#history-detail'].innerHTML, /data-reorder|Reorder exercises|data-move-exercise/);
 });
 
-test('a workout in history is named by its trained muscle groups, or by its gym', () => {
-  assert.equal(workoutTitle({ gym_name: 'VIP gym', muscle_groups: [] }), 'VIP gym');
-  assert.equal(workoutTitle({ gym_name: 'VIP gym', muscle_groups: ['Chest'] }), 'Chest');
-  assert.equal(workoutTitle({ gym_name: 'VIP gym', muscle_groups: ['Chest', 'Triceps'] }), 'Chest & Triceps');
-  assert.equal(workoutTitle({ gym_name: 'VIP gym', muscle_groups: ['Back', 'Biceps', 'Forearms'] }), 'Back, Biceps & Forearms');
+test('history uses the routine name and falls back to the gym for unplanned workouts', () => {
+  const workout = { gym_name: 'VIP gym', muscle_groups: ['Chest', 'Triceps'] };
+  assert.equal(workoutTitle({ ...workout, routine_name: 'Upper 1' }), 'Upper 1');
+  assert.equal(workoutTitle(workout), 'VIP gym');
 });
 
 test('an open note shows a minus, not a rotated plus that reads as an x', async () => {

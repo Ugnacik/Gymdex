@@ -396,6 +396,35 @@ def migrate(connection: sqlite3.Connection) -> None:
                 SELECT COUNT(*) FROM routines other WHERE other.gym_id = routines.gym_id
                 AND (other.name < routines.name OR (other.name = routines.name AND other.id <= routines.id)))""")
             connection.execute("PRAGMA user_version = 13")
+    if version < 14:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(workouts)")}
+            if "routine_name" not in columns:
+                connection.execute("ALTER TABLE workouts ADD COLUMN routine_name TEXT")
+                _recover_routine_names(connection)
+            connection.execute("PRAGMA user_version = 14")
+
+
+def _recover_routine_names(connection: sqlite3.Connection) -> None:
+    """Older workouts saved no source. Only use unique, ordered matches at the same gym."""
+    names = {}
+    for routine in connection.execute("SELECT id, gym_id, name FROM routines"):
+        profiles = tuple(row[0] for row in connection.execute(
+            "SELECT profile_id FROM routine_exercises WHERE routine_id = ? ORDER BY position",
+            (routine["id"],),
+        ))
+        key = (routine["gym_id"], profiles)
+        if profiles:
+            names[key] = None if key in names else routine["name"]
+    for workout in connection.execute("SELECT id, gym_id FROM workouts"):
+        profiles = tuple(row[0] for row in connection.execute(
+            "SELECT gym_profile_id FROM workout_exercises WHERE workout_id = ? ORDER BY position",
+            (workout["id"],),
+        ))
+        name = names.get((workout["gym_id"], profiles))
+        if name:
+            connection.execute("UPDATE workouts SET routine_name = ? WHERE id = ?", (name, workout["id"]))
 
 
 # A phone's queue can wait offline for days; answers older than this are no longer retried.
@@ -712,7 +741,7 @@ def workout_history(connection: sqlite3.Connection, gym_id: str = "", start: str
     if not 0 <= page_offset <= 1000000:
         raise ValueError("Invalid history offset.")
     items = rows(connection.execute(
-        f"""SELECT w.id, w.started_at, w.completed_at, w.gym_id, g.name AS gym_name,
+        f"""SELECT w.id, w.routine_name, w.started_at, w.completed_at, w.gym_id, g.name AS gym_name,
                    (SELECT COUNT(*) FROM workout_exercises e WHERE e.workout_id = w.id) AS exercise_count,
                    (SELECT COUNT(*) FROM workout_sets s JOIN workout_exercises e
                     ON e.id = s.workout_exercise_id WHERE e.workout_id = w.id AND s.completed = 1) AS completed_set_count
@@ -741,7 +770,7 @@ def completed_workout(connection: sqlite3.Connection, workout_id: int) -> dict[s
     if not 1 <= workout_id <= 9223372036854775807:
         raise LookupError("Completed workout not found.")
     workout = connection.execute(
-        """SELECT w.id, w.started_at, w.completed_at, w.note, w.gym_id, g.name AS gym_name,
+        """SELECT w.id, w.routine_name, w.started_at, w.completed_at, w.note, w.gym_id, g.name AS gym_name,
                   g.archived_at IS NOT NULL AS gym_archived
            FROM workouts w JOIN gyms g ON g.id = w.gym_id
            WHERE w.id = ? AND w.completed_at IS NOT NULL""", (workout_id,),
@@ -906,14 +935,16 @@ def start_workout(connection: sqlite3.Connection, gym_id: int) -> dict[str, Any]
 
 
 def _open_new_workout(connection: sqlite3.Connection, gym_id: int, gym_name: str,
-                      archived_at: str | None) -> int:
+                      archived_at: str | None, routine_name: str | None) -> int:
     """Insert the Active Workout for Repeat or a Routine; the caller owns the transaction."""
     require_unarchived_gym(gym_name, archived_at)
     if connection.execute(
         "SELECT 1 FROM workouts WHERE completed_at IS NULL"
     ).fetchone():
         raise RuntimeError("A workout is already active.")
-    return connection.execute("INSERT INTO workouts(gym_id) VALUES (?)", (gym_id,)).lastrowid
+    return connection.execute(
+        "INSERT INTO workouts(gym_id, routine_name) VALUES (?, ?)", (gym_id, routine_name),
+    ).lastrowid
 
 
 # Selects a planned Workout Exercise from an Exercise Configuration p, its Variation v and
@@ -979,7 +1010,7 @@ def repeat_workout(connection: sqlite3.Connection, workout_id: int) -> dict[str,
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         source = connection.execute(
-            """SELECT w.gym_id, g.name AS gym_name, g.archived_at FROM workouts w
+            """SELECT w.gym_id, w.routine_name, g.name AS gym_name, g.archived_at FROM workouts w
                JOIN gyms g ON g.id = w.gym_id
                WHERE w.id = ? AND w.completed_at IS NOT NULL""",
             (workout_id,),
@@ -987,7 +1018,7 @@ def repeat_workout(connection: sqlite3.Connection, workout_id: int) -> dict[str,
         if not source:
             raise LookupError("Completed workout not found.")
         new_workout_id = _open_new_workout(
-            connection, source["gym_id"], source["gym_name"], source["archived_at"],
+            connection, source["gym_id"], source["gym_name"], source["archived_at"], source["routine_name"],
         )
         # Equipment, manufacturer and label identify the configuration.
         planned = connection.execute(
@@ -1099,7 +1130,7 @@ def _require_gym(connection: sqlite3.Connection, gym_id: object) -> sqlite3.Row:
 
 def _require_routine(connection: sqlite3.Connection, routine_id: int) -> sqlite3.Row:
     routine = connection.execute(
-        """SELECT r.id, r.gym_id, g.name AS gym_name, g.archived_at FROM routines r
+        """SELECT r.id, r.name, r.gym_id, g.name AS gym_name, g.archived_at FROM routines r
            JOIN gyms g ON g.id = r.gym_id WHERE r.id = ?""", (routine_id,),
     ).fetchone() if 1 <= routine_id <= 9223372036854775807 else None
     if not routine:
@@ -1296,7 +1327,7 @@ def start_routine(connection: sqlite3.Connection, routine_id: int) -> dict[str, 
         connection.execute("BEGIN IMMEDIATE")
         routine = _require_routine(connection, routine_id)
         new_workout_id = _open_new_workout(
-            connection, routine["gym_id"], routine["gym_name"], routine["archived_at"],
+            connection, routine["gym_id"], routine["gym_name"], routine["archived_at"], routine["name"],
         )
         planned = connection.execute(
             f"""SELECT p.id AS gym_profile_id, p.equipment, p.manufacturer, p.label, re.set_count,

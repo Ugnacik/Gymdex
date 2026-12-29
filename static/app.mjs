@@ -25,15 +25,18 @@ export function formatLocalDateTime(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(parseServerTime(value));
 }
 
-// Returns the UTC instant of local midnight at the start of a YYYY-MM-DD date,
-// shifted by whole days, or the value unchanged when it is not such a date.
-// Names a Workout in history by what it trained, such as "Chest & Triceps", or by its Gym.
 export function workoutTitle(workout) {
+  return workout.routine_name || workout.gym_name;
+}
+
+function suggestedRoutineName(workout) {
   const groups = workout.muscle_groups || [];
   if (!groups.length) return workout.gym_name;
   return groups.length === 1 ? groups[0] : `${groups.slice(0, -1).join(", ")} & ${groups.at(-1)}`;
 }
 
+// Returns the UTC instant of local midnight at the start of a YYYY-MM-DD date,
+// shifted by whole days, or the value unchanged when it is not such a date.
 export function localMidnightUtc(value, addDays = 0) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return value;
@@ -321,8 +324,7 @@ async function saveWorkoutRoutine(workout) {
   try {
     saved = await askText(`Save this workout as a routine at ${workout.gym_name}`, {
       label: "Routine name", confirmLabel: "Save routine", popup: true,
-      // Same title history shows for this workout (trained Muscle Groups, or the Gym).
-      value: workoutTitle(workout),
+      value: suggestedRoutineName(workout),
       submit: (name) => api(`/api/history/${workout.id}/routine`, { method: "POST", body: JSON.stringify({ name }) }),
       // A name the Gym already uses can replace that Routine in place, after asking.
       errorAction: (error) => {
@@ -1046,7 +1048,7 @@ function playRestEndCue() {
 function renderHistoryDetail(data, canRepeat) {
   const { workout, workout_exercises: entries } = data;
   return `<h3>${escapeHtml(workoutTitle(workout))}</h3>
-    <p>${workout.muscle_groups?.length ? `${escapeHtml(workout.gym_name)}<br>` : ""}Started ${escapeHtml(formatLocalDateTime(workout.started_at))}<br>Finished ${escapeHtml(formatLocalDateTime(workout.completed_at))}</p>
+    <p>${workout.routine_name ? `${escapeHtml(workout.gym_name)}<br>` : ""}Started ${escapeHtml(formatLocalDateTime(workout.started_at))}<br>Finished ${escapeHtml(formatLocalDateTime(workout.completed_at))}</p>
     ${renderHistoryNote("workout", workout.note, "workout note")}
     ${renderRecordList(entries.flatMap((entry) => (entry.records ?? []).map((record) => ({ ...record, exercise: exerciseDisplayName(entry) }))))}
     ${workout.gym_archived ? `<p class="history-notice">Restore ${escapeHtml(workout.gym_name)} in Manage to repeat this workout.</p>`
@@ -1412,7 +1414,7 @@ function openHistory(initialWorkoutId = null) {
       nextOffset = data.next_offset;
       message.textContent = data.workouts.length ? "Completed workouts, newest first." : "No completed workouts match these filters.";
       results.innerHTML = data.workouts.map((workout) => `<button class="recent-card" data-history-id="${workout.id}">
-        <strong>${escapeHtml(workoutTitle(workout))}</strong><span>${workout.muscle_groups?.length ? `${escapeHtml(workout.gym_name)} · ` : ""}${escapeHtml(formatLocalDateTime(workout.started_at))}</span>
+        <strong>${escapeHtml(workoutTitle(workout))}</strong><span>${workout.routine_name ? `${escapeHtml(workout.gym_name)} · ` : ""}${escapeHtml(formatLocalDateTime(workout.started_at))}</span>
         <span>${workout.exercise_count} exercise${workout.exercise_count === 1 ? "" : "s"} · ${workout.completed_set_count} completed set${workout.completed_set_count === 1 ? "" : "s"}</span></button>`).join("");
       results.querySelectorAll("[data-history-id]").forEach((button) => button.addEventListener("click", () => showDetail(button)));
       previous.disabled = offset === 0;
