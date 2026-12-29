@@ -1,6 +1,6 @@
 import { parseWeight, setPayload } from "./drafts.mjs";
 import { Outbox, tempId } from "./outbox.mjs";
-import { copiedSetValues, renameId, workoutOps } from "./workout-ops.mjs";
+import { copiedSetValues, renameId, resolvedSupersets, workoutOps } from "./workout-ops.mjs";
 
 export const NOTE_MAX_LENGTH = 1000;
 
@@ -11,6 +11,17 @@ function validValues(values) {
   const result = Number(values.result);
   return (weight === null || (Number.isFinite(weight) && weight >= 0 && weight <= 100000))
     && (values.result === "" ? !values.completed : Number.isInteger(result) && result >= 1 && result <= 1000000);
+}
+
+function plannedPairs(entries) {
+  const first = new Map();
+  const pairs = [];
+  for (const { id, superset } of entries) {
+    if (!superset) continue;
+    if (first.has(superset)) pairs.push([first.get(superset), id]);
+    else first.set(superset, id);
+  }
+  return pairs;
 }
 
 // One editor owns an active workout's drafts and requests. data is the bootstrap
@@ -27,6 +38,7 @@ function validValues(values) {
 export class WorkoutEditor {
   // Keyed by set id (a number) or noteKey(target) (a string).
   #items = new Map();
+  #pairs = [];
   #retired = false;
   #busy = false;
   #request;
@@ -49,6 +61,10 @@ export class WorkoutEditor {
     // Without a shared outbox (tests), one that lives as long as this editor.
     this.#outbox = outbox ?? new Outbox({ request, kinds: workoutOps, schedule, clear, online, onIdle: () => this.retry() });
     if (!outbox) this.#outbox.context = { data: () => this.data, remap: (type, from, to) => this.remap(type, from, to) };
+    if (data.active_workout) {
+      const pairs = drafts.getSupersets(data.active_workout) ?? plannedPairs(data.workout_exercises);
+      this.#pairs = resolvedSupersets(pairs, this.#outbox, data.workout_exercises);
+    }
     for (const entry of data.workout_exercises) {
       for (const set of entry.sets) this.#register(set.id);
     }
@@ -264,6 +280,53 @@ export class WorkoutEditor {
     return { ...set, ...setPayload(item.draft) };
   }
 
+  // Supersets stay local until Finish, separate from the original routine.
+  #savePairs(pairs) {
+    this.#pairs = pairs;
+    this.#drafts.putSupersets(this.data.active_workout, pairs);
+  }
+
+  #unpair(id) {
+    const remaining = this.#pairs.filter(pair => !pair.includes(id));
+    if (remaining.length === this.#pairs.length) return false;
+    this.#savePairs(remaining);
+    return true;
+  }
+
+  partnerOf(entryId) {
+    const id = this.#id(entryId);
+    const other = this.#pairs.find(pair => pair.includes(id))?.find(value => value !== id);
+    if (other !== undefined) return this.data.workout_exercises.find(entry => entry.id === other);
+  }
+
+  // Done switches to an unfinished partner. Rest after a full round, or
+  // after every remaining set once the partner is finished.
+  nextAfterSet(entryId) {
+    const id = this.#id(entryId);
+    const partner = this.partnerOf(id);
+    const done = entry => entry.sets.filter(set => this.localSet(set).completed).length;
+    const partnerDone = partner ? done(partner) : 0;
+    if (!partner || partnerDone === partner.sets.length) return { nextId: null, rest: true };
+    const current = this.data.workout_exercises.find(entry => entry.id === id);
+    return { nextId: partner.id, rest: done(current) <= partnerDone };
+  }
+
+  // A null partner unpairs both exercises. A stale choice cannot steal a partner.
+  setPartner(entryId, partnerId) {
+    if (this.#busy || !this.data.active_workout) return false;
+    const id = this.#id(entryId);
+    if (partnerId === null) {
+      if (!this.#unpair(id)) return false;
+    } else {
+      const requested = [...this.#pairs, [id, this.#id(partnerId)]];
+      const pairs = resolvedSupersets(requested, this.#outbox, this.data.workout_exercises);
+      if (pairs.length !== this.#pairs.length + 1) return false;
+      this.#savePairs(pairs);
+    }
+    this.#onChange();
+    return true;
+  }
+
   // Applies a structural change here at once and queues it for the server.
   #change(op) {
     if (this.#busy || !this.data.active_workout) return null;
@@ -316,7 +379,10 @@ export class WorkoutEditor {
     entryId = this.#id(entryId);
     const entry = this.data.workout_exercises.find((item) => item.id === entryId);
     if (this.#busy || !this.data.active_workout || !entry || !await confirm()) return false;
-    if (!this.data.active_workout) return false;
+    if (this.#busy || !this.data.active_workout || !this.data.workout_exercises.includes(entry)) return false;
+    // An Add may have received its server id while the confirmation sheet was open.
+    entryId = entry.id;
+    this.#unpair(entryId);
     // The removed exercise's set and note drafts are discarded, so they are neither saved nor retried.
     for (const key of [...entry.sets.map((set) => set.id), noteKey(`exercise:${entryId}`)]) {
       this.#clear(this.#items.get(key)?.timer);
@@ -364,6 +430,10 @@ export class WorkoutEditor {
   remap(type, from, to) {
     renameId(this.data, type, from, to);
     const workoutId = this.data.active_workout?.id;
+    if (type === "entry" && workoutId !== undefined && this.#pairs.some(pair => pair.includes(from))) {
+      const renamed = this.#pairs.map(pair => pair.map(id => id === from ? to : id));
+      this.#savePairs(resolvedSupersets(renamed, this.#outbox, this.data.workout_exercises));
+    }
     const keys = type === "set" ? [[from, to]] : [[noteKey(`exercise:${from}`), noteKey(`exercise:${to}`)]];
     for (const [old, key] of keys) {
       const item = this.#items.get(old);
@@ -395,10 +465,10 @@ export class WorkoutEditor {
     for (const item of this.#items.values()) this.#clear(item.timer);
   }
 
-  async finish(confirm = () => true, supersets) { return this.#end(false, confirm, supersets); }
+  async finish(confirm = () => true) { return this.#end(false, confirm); }
   async cancel(confirm = () => true) { return this.#end(true, confirm); }
 
-  async #end(cancel, confirm, supersets) {
+  async #end(cancel, confirm) {
     if (this.#busy || !this.data.active_workout) return false;
     this.#busy = true;
     for (const item of this.#items.values()) this.#clear(item.timer);
@@ -415,7 +485,8 @@ export class WorkoutEditor {
       }
       if (!await confirm()) return false;
       await this.#settle();
-      const workoutId = this.data.active_workout.id;
+      const workout = this.data.active_workout;
+      const workoutId = workout.id;
       if (cancel) {
         try {
           await this.#request(`/api/workouts/${workoutId}`, { method: "DELETE" });
@@ -438,13 +509,14 @@ export class WorkoutEditor {
           }
         }
         // The moment of Finish travels with it, so a Workout finished offline does not end when it syncs.
-        this.#outbox.enqueue({ kind: "finish", workoutId, supersets, finishedAt: new Date().toISOString() });
+        this.#outbox.enqueue({ kind: "finish", workoutId, supersets: this.#pairs, finishedAt: new Date().toISOString() });
       }
       // The terminal state is kept on this phone even when a refresh fails.
       this.data.active_workout = null;
       this.data.workout_exercises = [];
       this.#drafts.snapshot(this.data);
-      this.#drafts.removeWorkout(workoutId);
+      this.#drafts.removeWorkout(workout);
+      this.#pairs = [];
       this.#items.clear();
       return true;
     } finally {
